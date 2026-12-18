@@ -19,7 +19,7 @@
   citecolor=blue!50!black,
   urlcolor=blue!50!black,
   pdftitle={VoteLoop-MoE v4.2 的机制诊断：停止行为、投票效应与深度分配},
-  pdfauthor={VoteLoop Project}
+  pdfauthor={}
 }
 
 \renewenvironment{abstract}{\vskip.075in\centerline{\large\bf\sffamily 摘要}\vspace{0.5ex}\begin{quote}}{\par\end{quote}\vskip 1ex}
@@ -148,7 +148,7 @@ no-voting 消融在推理时关闭投票反馈，权重不变。具体实现是�
 
 {\small\raggedright
 \textbf{代码与配置。} 训练与评测脚本位于 \code{code/training/} 与 \code{code/analysis/}：\code{code/training/train_logitonly_v4_2.py}（训练）、\code{code/analysis/analyze_v42_mechanism.py}（停止概率）、\code{code/analysis/paired_dynamic_fixed.py} 和 \code{code/analysis/no_vote_fixed_control.py}（固定 K/投票对照）；\newline
-数据与模型脚本为 \code{code/training/prepare_data_v4_2.py}、\code{code/training/model_v4_2_dualpool.py} 和 \code{code/training/surgery_dualpool_v4_2.py}。主训练使用 \texttt{-{}-seed 42|43|44} 与 \texttt{-{}-logit\_only}。代码、结果和论文源文件已公开于 \url{https://github.com/Goulixiaoji/VoteLoop}（tag \code{v4.2-mechanism}）；本文所列超参来自对应脚本的默认配置。\code{dataset_manifest.json} 记录了数据 revision、派生数组 SHA256 和代码发布信息。
+数据与模型脚本为 \code{code/training/prepare_data_v4_2.py}、\code{code/training/model_v4_2_dualpool.py} 和 \code{code/training/surgery_dualpool_v4_2.py}。主训练使用 \texttt{-{}-seed 42|43|44} 与 \texttt{-{}-logit\_only}。代码、结果和论文源文件在匿名补充材料中提供（如录用后将公开）；本文所列超参来自对应脚本的默认配置。\code{dataset_manifest.json} 记录了数据 revision 和派生数组 SHA256。
 \par}
 
 \textbf{停止概率实现。} \code{analyze_v42_mechanism.py} 以 \code{return_all_steps=True} 运行完整的 12 步前向，读取每步的 \code{p_stop}，按第 3.2 节定义构造 $q_t$ 并重建 chosen K；动态评测本身使用累积 $q$ 的 0.5 阈值。最终主表与 K 分布来自 report 的 dynamic 评测；相关性分析使用完整停止分布重构的 chosen K，两者的 meanK 差小于 0.01。K 分布、停止概率和相关性均固定在同一组验证窗口上。
@@ -400,6 +400,14 @@ seed44 的 WikiText 有 91.0\% 的 token 取 K=9（KStd 0.340），值域压缩�
 
 本文对 VoteLoop-MoE v4.2 的机制做了范围明确的诊断。三个 seed 显示，模型主要停在 K=9--10；在完整停止分布中，前 8 步的停止概率接近零，K=9--10 才迅速上升；停止偏置与这一模式一致，但偏置单独不足以解释，训练成因也尚未被识别。推理时关闭递归投票反馈会使 CE 上升约 0.04，且固定 K=9 的对照表明这不仅是停止路径变化。固定 K 扫描在 8/9 组中把 K=9 判为最优或并列最优，而 K=10 之后持续恶化；动态 K 相对固定 K=9 只有很小且不确定的差异，当前没有证据证明动态深度节省了计算；同边际随机退出则比动态 K 高 0.02--0.11 PPL，但仍不改变“相对固定 K=9 无质量--计算收益”的判断。实际 K 与教师熵的关系跨 seed 不一致。本文因此支持“v4.2 的停止器如何产生集中在深层的 K 分布、投票对当前 checkpoint 的影响、动态策略相对固定 K 的差异”这一诊断性叙事，而不支持外部架构优劣或效率收益的主张。
 
+
+\subsubsection*{可复现性声明}
+
+4.5 节说明了模型与 tokenizer snapshot、数据 revision、tokenized-array manifest、训练配置、验证窗口和停止概率实现。代码、结果和论文源文件在匿名补充材料中提供；\code{dataset_manifest.json} 记录数据 revision 和派生数组 SHA256。重建 tokenized arrays 需按 4.5 节从固定数据 revision 进行。
+
+\subsubsection*{更广泛影响声明}
+
+本文是对已有稀疏 MoE 模型的小规模机制诊断研究，不发布新模型或部署系统，未见明显直接负面社会影响。压缩与自适应计算方法的一般性风险属于该研究方向，而非本研究特有。
 
 \bibliographystyle{tmlr}
 \bibliography{voteloop}

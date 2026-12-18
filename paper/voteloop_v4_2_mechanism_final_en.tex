@@ -19,7 +19,7 @@
   citecolor=blue!50!black,
   urlcolor=blue!50!black,
   pdftitle={Mechanism Diagnostics of VoteLoop-MoE v4.2: Stopping Behavior, Voting Effects, and Depth Allocation},
-  pdfauthor={VoteLoop Project}
+  pdfauthor={}
 }
 
 \newcommand{\code}[1]{\texttt{\detokenize{#1}}}
@@ -131,7 +131,7 @@ We do not perform budget-constrained training, $K$ sampling, or depth-dropout tr
 
 \textbf{Model and tokenizer.} We use \code{ibm-granite/granite-3.1-1b-a400m-base} at snapshot \code{408b6e90baab8cf24f4aa9f8e19703ffa0a53b29}; the tokenizer comes from the same snapshot. The environment used Python 3.12.3, PyTorch 2.8.0+cu128, CUDA 12.8, Transformers 4.52.4, Tokenizers 0.21.4, Datasets 3.6.0, and NumPy 2.3.2 on an RTX 4090D.
 
-\textbf{Data.} \code{train_chunks_45m.npy} has shape $88767\times513$, i.e. 45,448,704 target tokens. It concatenates the v3 30M-token base with about 15.5M additional FineMath-4plus tokens, then shuffles with seed 42. The approximate mixture is 50\% FineMath-4plus, 33\% Cosmopedia-v2, and 17\% WikiText-103. Validation uses 64 windows of 513 tokens per domain (32,768 target tokens each). The split is fixed as follows: Cosmopedia-v2 training shard \code{train-00000-of-00104} and validation shard \code{train-00002-of-00104}; FineMath-4plus training shard \code{train-00000-of-00064} and validation shard \code{train-00003-of-00064}; the additional 15.5M FineMath tokens come from shards after $\max(2,\lfloor64/3\rfloor)$, avoiding overlap; WikiText-103 uses the official validation split.
+\textbf{Data.} \code{train_chunks_45m.npy} has shape $88767\times513$, i.e. $88{,}767\times512=45{,}448{,}704$ target tokens. It concatenates the v3 30M-token base with about 15.5M additional FineMath-4plus tokens, then shuffles with seed 42. The approximate mixture is 50\% FineMath-4plus, 33\% Cosmopedia-v2, and 17\% WikiText-103. Validation uses 64 windows of 513 tokens per domain (32,768 target tokens each). The split is fixed as follows: Cosmopedia-v2 training shard \code{train-00000-of-00104} and validation shard \code{train-00002-of-00104}; FineMath-4plus training shard \code{train-00000-of-00064} and validation shard \code{train-00003-of-00064}; the additional 15.5M FineMath tokens come from shards after $\max(2,\lfloor64/3\rfloor)$, avoiding overlap; WikiText-103 uses the official validation split.
 
 \textbf{Data versions.}
 \begin{itemize}
@@ -145,7 +145,7 @@ We do not perform budget-constrained training, $K$ sampling, or depth-dropout tr
 The SHA256 of the first local training shard matches the corresponding Hugging Face LFS hash; derived-array SHA256 values are recorded in \code{dataset_manifest.json}.
 
 {\small\raggedright
-\textbf{Code and configuration.} Training and evaluation scripts are in \code{code/training/} and \code{code/analysis/}: \code{code/training/train_logitonly_v4_2.py} (training),\newline \code{code/analysis/analyze_v42_mechanism.py} (stopping probabilities),\newline \code{code/analysis/paired_dynamic_fixed.py} and \code{code/analysis/no_vote_fixed_control.py} (fixed-$K$/voting controls);\newline data and model scripts are \code{code/training/prepare_data_v4_2.py}, \code{code/training/model_v4_2_dualpool.py}, and \code{code/training/surgery_dualpool_v4_2.py}.\newline Main training uses \texttt{-{}-seed 42|43|44} and \texttt{-{}-logit\_only}. Code, results, and paper sources are publicly available at \url{https://github.com/Goulixiaoji/VoteLoop} (tag \code{v4.2-mechanism}); the hyperparameters above come from the corresponding scripts' defaults. \code{dataset_manifest.json} records data revisions, derived-array SHA256 values, and code-release information.
+\textbf{Code and configuration.} Training and evaluation scripts are in \code{code/training/} and \code{code/analysis/}: \code{code/training/train_logitonly_v4_2.py} (training),\newline \code{code/analysis/analyze_v42_mechanism.py} (stopping probabilities),\newline \code{code/analysis/paired_dynamic_fixed.py} and \code{code/analysis/no_vote_fixed_control.py} (fixed-$K$/voting controls);\newline data and model scripts are \code{code/training/prepare_data_v4_2.py}, \code{code/training/model_v4_2_dualpool.py}, and \code{code/training/surgery_dualpool_v4_2.py}.\newline Main training uses \texttt{-{}-seed 42|43|44} and \texttt{-{}-logit\_only}. Code, results, and paper sources are provided in the anonymous supplementary material (and will be made publicly available upon acceptance); the hyperparameters above come from the corresponding scripts' defaults. \code{dataset_manifest.json} records data revisions and derived-array SHA256 values.
 \par}
 
 \textbf{Stopping-probability implementation.} \code{analyze_v42_mechanism.py} runs a complete 12-step forward pass with \code{return_all_steps=True}, reads each step's \code{p_stop}, builds $q_t$ as in Section 3.2, and reconstructs the chosen $K$. Dynamic evaluation itself uses the 0.5 threshold on cumulative $q$. The main table and $K$ distribution come from the report's dynamic evaluation; the correlation analysis uses the chosen $K$ reconstructed from the complete stopping distribution, whose meanK differs by less than 0.01. $K$ distributions, stopping probabilities, and correlations use the same validation windows.
@@ -179,7 +179,7 @@ mean$\pm$std & 11.801$\pm$0.216 & 10.257$\pm$0.099 & 19.130$\pm$0.276 & 9.288$\p
 
 \subsection{K Distributions and Stopping Probabilities}
 
-Table \ref{tab:kdist} gives the full $K$ distribution for three seeds and three domains ($K\le7$ is 0 in every row; only $K=8$--$12$ percentages are listed). Figure \ref{fig:kdist} shows the same data; seed 44 is highlighted with a thicker line. All seeds concentrate at 8--10, but the degree varies strongly: seeds 42/43 have substantial mass at $K=10$, whereas seed 44 places more than 89\% of tokens at $K=9$.
+Table \ref{tab:kdist} gives the full $K$ distribution for three seeds and three domains ($K\le7$ is 0 in every row; only $K=8$--$12$ percentages are listed). Figure \ref{fig:kdist} shows the same data; seed 44 is highlighted with a thicker line. All seeds concentrate at 8--10, but the degree varies strongly: seeds 42/43 have substantial mass at $K=10$, whereas seed 44 places more than 88\% of tokens at $K=9$.
 
 \begin{figure}[htbp]
 \centering
@@ -397,6 +397,14 @@ First, only three training seeds are available; variance estimates have high unc
 
 This paper gives a bounded mechanism diagnosis of VoteLoop-MoE v4.2. Three seeds show that the model mainly stops at $K=9$--10; in the complete stopping distribution, the first eight steps have near-zero stopping probability and probability rises sharply at $K=9$--10. The stopping bias is consistent with this pattern, but bias alone is insufficient and its training cause remains unidentified. Inference-time no-voting raises CE by about 0.04, and the fixed-$K=9$ control indicates that this is not only a stopping-path change. The fixed-$K$ sweep identifies $K=9$ as the unique or tied optimum in 8/9 groups, with worsening after $K=10$; dynamic $K$ differs only slightly and uncertainly from fixed $K=9$, and there is currently no evidence that dynamic depth saves computation. The same-marginal random-exit baseline is 0.02--0.11 PPL above dynamic $K$, but this does not change the conclusion of no quality--compute benefit relative to fixed $K=9$. The relation between actual $K$ and teacher entropy is inconsistent across seeds. The paper therefore supports a diagnostic narrative about how the v4.2 stopper produces concentrated deep $K$ distributions, the inference-time effect of voting, and the difference between dynamic and fixed-$K$ policies. It does not support claims of external architectural superiority or efficiency gains.
 
+
+\subsubsection*{Reproducibility Statement}
+
+Section 4.5 specifies the model and tokenizer snapshots, dataset revisions, tokenized-array manifest, training configuration, validation windows, and stopping-probability implementation. Code, results, and paper sources are provided in the anonymous supplementary material; \code{dataset_manifest.json} records data revisions and derived-array SHA256 values. Reproducing the tokenized arrays requires rebuilding them from the pinned dataset revisions as described in Section 4.5.
+
+\subsubsection*{Broader Impact Statement}
+
+This paper is a small-scale diagnostic study of an existing sparse MoE model. It does not release a new model or a deployment system, and we see no direct near-term negative societal impact. The broader risks of compression and adaptive-computation methods are general to this line of work rather than specific to this study.
 
 \bibliographystyle{tmlr}
 \bibliography{voteloop}
