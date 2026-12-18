@@ -11,6 +11,11 @@ Public repository for the Chinese and English manuscripts and reproducibility ar
 - [Chinese LaTeX source](paper/voteloop_v4_2_mechanism_final.tex)
 - Figures: [K distribution](paper/fig_kdist.pdf), [conditional stop probability](paper/fig_stopprob.pdf), [training dynamics](paper/fig_training_dynamics.pdf)
 
+The final manuscripts use the official TMLR LaTeX style in anonymous submission
+mode (`paper/tmlr.sty`, `paper/tmlr.bst`, `paper/voteloop.bib`). To build them
+from `paper/`, run `pdflatex`, `bibtex`, `pdflatex`, `pdflatex` for the English
+version, or `xelatex`, `bibtex`, `xelatex`, `xelatex` for the Chinese version.
+
 The paper is a **diagnostic study**, not an efficiency claim. Its main scope is:
 
 - where the v4.2 stopper actually stops (K concentrated at 9–10);
@@ -24,7 +29,7 @@ training, depth dropout, or an external architecture comparison.
 ## Repository layout
 
 ```text
-paper/                      Chinese and English final PDF/LaTeX, figures, dataset manifest
+paper/                      Chinese and English final PDF/LaTeX, TMLR style files, bibliography, figures, dataset manifest
 code/training/              v4.2 model, surgery, data builders, training script
 code/analysis/              stopping/K analysis, fixed-K/no-vote controls, figures
 results/reports/            final report_v4_2.json for seeds 42/43/44

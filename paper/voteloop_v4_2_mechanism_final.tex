@@ -1,7 +1,6 @@
 % !TEX program = xelatex
-\documentclass[UTF8,a4paper,11pt,fontset=windows]{ctexart}
-
-\usepackage[margin=2.2cm]{geometry}
+\documentclass[10pt,UTF8,fontset=windows]{ctexart}
+\usepackage{tmlr}
 \usepackage{booktabs}
 \usepackage{tabularx}
 \usepackage{array}
@@ -9,9 +8,8 @@
 \usepackage{graphicx}
 \usepackage{placeins}
 \usepackage{xcolor}
-\usepackage{caption}
-\usepackage{enumitem}
 \usepackage{hyperref}
+\usepackage{url}
 
 \graphicspath{{./}}
 
@@ -24,21 +22,19 @@
   pdfauthor={VoteLoop Project}
 }
 
-\linespread{1.22}
-\setlength{\parindent}{2em}
-\setlength{\emergencystretch}{2em}
-\renewcommand{\thetable}{\Alph{table}}
-\captionsetup{font=small,labelsep=quad}
-\setlist[itemize]{leftmargin=2em,itemsep=2pt,topsep=3pt}
+\renewenvironment{abstract}{\vskip.075in\centerline{\large\bf\sffamily 摘要}\vspace{0.5ex}\begin{quote}}{\par\end{quote}\vskip 1ex}
+
 \newcommand{\code}[1]{\texttt{\detokenize{#1}}}
 
-\title{VoteLoop-MoE v4.2 的机制诊断：\\[2pt]停止行为、投票效应与深度分配}
+\title{VoteLoop-MoE v4.2 的机制诊断：\\ 停止行为、投票效应与深度分配}
 \author{VoteLoop Project}
-\date{2026年12月}
+\def\month{12}
+\def\year{2026}
+\def\openreview{\url{https://openreview.net/forum?id=XXXX}}
 
 \begin{document}
-\pagestyle{plain}
 \maketitle
+
 
 \begin{abstract}
 VoteLoop-MoE v4.2 希望用双池专家共享缓解原 MoE 中间层的功能冗余，并用动态停止让简单题少走、困难题多走。本文只研究这两个预想是否真的发生，不把 v4.2 与其他压缩架构做胜负比较。我们在 v4.2 的 logit-only 协议（45M tokens，Phase2 可训练参数约 206M，8 个 Stage-2 KV 层）上使用三个训练种子，比较动态 K、固定 K、推理时关闭投票（no-voting）和实际 K 与教师熵的关系。三 seed 的 WikiText PPL 为 19.13$\pm$0.28，但深度的种子间差异很大：WikiText 上 \code{hiK>=10} 从 7.5\% 到 38.6\%。完整停止分布显示，条件停止概率在 $K<9$ 时接近零，K=9/10 处出现主要停止，因此实际 K 集中在 9--10。推理时关闭递归投票反馈使 WikiText CE 上升约 0.04；即使固定 K=9，关闭该反馈仍造成约 0.034--0.042 CE 的上升，说明质量下降不只是多走了几轮。动态 K 相对固定 K=9 的成对 CE 差仅在 $-0.0012$ 到 $-0.0051$ 之间，WikiText 的三个区间均包含 0，且动态 meanK 高于 9；同边际随机退出的 PPL 比动态策略高 0.02--0.11，说明动态的条件化分配优于随机分配；其中 seed44 的 Cosmo/FineMath 与 seed42 FineMath（0.033）的差异已接近自检噪声。本文仍不宣称动态深度相对固定 K=9 带来质量--计算收益。用实际 chosen K 重新计算后，K 与教师熵的关系在三个种子上不一致；教师 CE、学生 CE 的三分位分桶未显示 K 随难度单调增加，因此本文不宣称模型实现了按难度分配。最后，本文把成本 benchmark 明确定位为当前实现的运行审计，而不是架构速度结论。这些结果将本文定位为 v4.2 的机制诊断研究：它们揭示了当前停止分布、推理时投票敏感性及动态深度的证据边界，但不足以识别早停未展开的训练成因，也不足以证明动态深度节省计算。
@@ -46,7 +42,7 @@ VoteLoop-MoE v4.2 希望用双池专家共享缓解原 MoE 中间层的功能冗
 
 \section{引言}
 
-混合专家（Mixture-of-Experts, MoE）模型通过 top-$k$ 路由把每个 token 送到少量专家，在扩大总参数量的同时控制单 token 的激活计算\cite{shazeer2017,fedus2022}。这一结构已在开放模型中得到广泛使用\cite{muennighoff2024,granite2024}。但对于端侧部署，按层存储的专家权重、层间重复和 KV 缓存的成本仍然存在。一个自然的压缩想法是把中间层中功能相近的专家合并到跨层共享池，再用多个循环站点决定每个 token 实际走多深。v4.2 的双池结构正是这一思路的实例：它保留首尾锚点层，在中间建立浅中层与深层两个专家池，并在 8 个 Stage-2 站点之间循环。
+混合专家（Mixture-of-Experts, MoE）模型通过 top-$k$ 路由把每个 token 送到少量专家，在扩大总参数量的同时控制单 token 的激活计算\citep{shazeer2017,fedus2022}。这一结构已在开放模型中得到广泛使用\citep{muennighoff2024,granite2024}。但对于端侧部署，按层存储的专家权重、层间重复和 KV 缓存的成本仍然存在。一个自然的压缩想法是把中间层中功能相近的专家合并到跨层共享池，再用多个循环站点决定每个 token 实际走多深。v4.2 的双池结构正是这一思路的实例：它保留首尾锚点层，在中间建立浅中层与深层两个专家池，并在 8 个 Stage-2 站点之间循环。
 
 v4.2 设计时想要解决两个问题。第一，原 MoE 中间层存在功能冗余和重复：如果不同层的专家功能高度相似，单独存储它们会浪费参数。第二，原模型对简单题和困难题往往走相同深度：希望模型能根据 token 状态，让简单题少走几轮、困难题多走几轮。为了在压缩后保留质量，v4.2 还使用专家投票（expert voting）生成路由与停止信号。需要强调的是，这些是设计预想，不是本文的结论。
 
@@ -62,12 +58,12 @@ v4.2 设计时想要解决两个问题。第一，原 MoE 中间层存在功能�
 
 \section{相关工作}
 
-稀疏门控 MoE 用 top-$k$ 路由在扩大总参数的同时控制激活计算\cite{shazeer2017,fedus2022}；近年的开放模型进一步把它扩展到多规模训练\cite{muennighoff2024}。围绕 MoE 的压缩工作大致有三类：第一类是层间剪枝或丢层，利用端层与带大激活层之外的结构冗余；第二类是层内专家合并\cite{li2023}；第三类是权重共享或循环复用，把不同深度的计算绑定到少量共享模块。Universal Transformer 等工作研究了跨层共享的循环深度\cite{dehghani2019}，而 v4.2 同时共享注意力站点和跨层专家池，并在池之间循环。
+稀疏门控 MoE 用 top-$k$ 路由在扩大总参数的同时控制激活计算\citep{shazeer2017,fedus2022}；近年的开放模型进一步把它扩展到多规模训练\citep{muennighoff2024}。围绕 MoE 的压缩工作大致有三类：第一类是层间剪枝或丢层，利用端层与带大激活层之外的结构冗余；第二类是层内专家合并\citep{li2023}；第三类是权重共享或循环复用，把不同深度的计算绑定到少量共享模块。Universal Transformer 等工作研究了跨层共享的循环深度\citep{dehghani2019}，而 v4.2 同时共享注意力站点和跨层专家池，并在池之间循环。
 
-动态深度和早停提供了另一条降低平均计算的路线。Depth-Adaptive Transformer 允许不同 token 在不同层退出\cite{elbayad2020}，Mixture-of-Depths 把动态计算分配形式化为容量约束\cite{raposo2024}。这些方法与顺序循环结构的区别是：v4.2 的退出条件只能在站点顺序中选择一个前缀，且停止阈值作用在累积停止概率上。本文的 K 扫描、固定 K 对照和停止概率诊断，正是为了检验这种结构在本配置下会把有效深度锁在何处。Adaptive Computation Time 与 PonderNet 用逐步停机概率与累积/生存分布来刻画停机 \cite{graves2016,banino2021}，本文的 $q_t=S_{t-1}p_t$ 也是同一类生存分布记法；CALM 与 LayerSkip 则把早退用于大语言模型 \cite{schuster2022,elhoushi2024}。
+动态深度和早停提供了另一条降低平均计算的路线。Depth-Adaptive Transformer 允许不同 token 在不同层退出\citep{elbayad2020}，Mixture-of-Depths 把动态计算分配形式化为容量约束\citep{raposo2024}。这些方法与顺序循环结构的区别是：v4.2 的退出条件只能在站点顺序中选择一个前缀，且停止阈值作用在累积停止概率上。本文的 K 扫描、固定 K 对照和停止概率诊断，正是为了检验这种结构在本配置下会把有效深度锁在何处。Adaptive Computation Time 与 PonderNet 用逐步停机概率与累积/生存分布来刻画停机 \citep{graves2016,banino2021}，本文的 $q_t=S_{t-1}p_t$ 也是同一类生存分布记法；CALM 与 LayerSkip 则把早退用于大语言模型 \citep{schuster2022,elhoushi2024}。
 
 
-Massive Activations 等工作提示端层与少数大激活维度对压缩敏感\cite{sun2024}，这也是 v4.2 保留首尾锚点层、而不是让所有层都参与池化的背景之一。需要说明，本文不把 v4.2 与这类外部工作做直接比较；相关工作的作用是对研究问题和评测口径提供约束。
+Massive Activations 等工作提示端层与少数大激活维度对压缩敏感\citep{sun2024}，这也是 v4.2 保留首尾锚点层、而不是让所有层都参与池化的背景之一。需要说明，本文不把 v4.2 与这类外部工作做直接比较；相关工作的作用是对研究问题和评测口径提供约束。
 
 \section{架构、训练协议与统计口径}
 
@@ -376,7 +372,7 @@ seed44 的 WikiText 有 91.0\% 的 token 取 K=9（KStd 0.340），值域压缩�
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=\linewidth]{fig_training_dynamics.pdf}
-\caption{Phase2 训练动态：WikiText 验证 PPL、meanK 与 hiK$\ge$10 随训练 token 的变化（每 150 step 记录；seed44 用较粗的线）。最后一个记录点为 Phase2 step 2441、累计 44.990M token；训练日志验证使用 24 条 513-token 窗口，表 A 最终评测使用 64 条，因此末点 hiK（约 37.0\%）与表 A（38.6\%）略有差异。}
+\caption{Phase2 训练动态：WikiText 验证 PPL、meanK 与 hiK$\ge$10 随训练 token 的变化（每 150 step 记录；seed44 用较粗的线）。最后一个记录点为 Phase2 step 2441、累计 44.990M token；训练日志验证使用 24 条 513-token 窗口，表 \ref{tab:main} 最终评测使用 64 条，因此末点 hiK（约 37.0\%）与表 \ref{tab:main}（38.6\%）略有差异。}
 \label{fig:training}
 \end{figure}
 
@@ -398,11 +394,15 @@ seed44 的 WikiText 有 91.0\% 的 token 取 K=9（KStd 0.340），值域压缩�
 
 \section{局限}
 
-第一，本文只有三个训练 seed，方差估计有限。第二，本文只研究 v4.2 的 logit-only 训练设置；没有预算约束、K 采样或 depth dropout，因此不能回答 $K<8$ 是否可学、动态深度是否能被预算控制。第三，该训练设置没有 budget loss，K 集中在 9--10 的训练成因尚未识别。第四，教师熵只是难度代理；教师 CE、学生 CE 的三分位分桶未显示 K 随难度单调增加，因此“是否按难度分配”仍未得到支持。第五，未实测 FLOPs，成本 audit 只覆盖当前实现，且不可用它声称架构速度优势。第六，本文不做外部架构或后续版本比较；因此不能下“VoteLoop 相对其他架构更优”的结论。第七，interval 是固定 checkpoint 下的序列抽样区间，不含训练 seed 不确定性。第八，本文已加入同边际随机退出基线；动态的条件化分配总体优于随机分配，但 seed44 Cosmo/FineMath 以及 seed42 FineMath（0.033）的差异接近自检噪声，且仍没有训练级预算或 K 采样干预，不能识别训练成因。第九，未做多次重复配对以量化成对 CE 差的运行间稳定性；每域验证只有 64 条序列、32,768 个 token，尾部分支样本更少。第十，no-voting 只关闭了递归 vote-to-router 反馈与 self-loop penalty，尚未分别关闭 router 投票和 stopping-head 投票；因此无法排除 off-manifold 偏移或把效应分解为路由与停止头。第十一，教师 PPL 为 4.63--8.11，显著低于学生的 19.13，容量压缩或训练不足可能影响深层停止行为。第十二，图 3 显示 45M token 时 PPL 仍在下降，训练可能尚未收敛；更长的训练可能改变 K 分布，本文不能排除这一点。
+第一，本文只有三个训练 seed，方差估计有限。第二，本文只研究 v4.2 的 logit-only 训练设置；没有预算约束、K 采样或 depth dropout，因此不能回答 $K<8$ 是否可学、动态深度是否能被预算控制。第三，该训练设置没有 budget loss，K 集中在 9--10 的训练成因尚未识别。第四，教师熵只是难度代理；教师 CE、学生 CE 的三分位分桶未显示 K 随难度单调增加，因此“是否按难度分配”仍未得到支持。第五，未实测 FLOPs，成本 audit 只覆盖当前实现，且不可用它声称架构速度优势。第六，本文不做外部架构或后续版本比较；因此不能下“VoteLoop 相对其他架构更优”的结论。第七，interval 是固定 checkpoint 下的序列抽样区间，不含训练 seed 不确定性。第八，本文已加入同边际随机退出基线；动态的条件化分配总体优于随机分配，但 seed44 Cosmo/FineMath 以及 seed42 FineMath（0.033）的差异接近自检噪声，且仍没有训练级预算或 K 采样干预，不能识别训练成因。第九，未做多次重复配对以量化成对 CE 差的运行间稳定性；每域验证只有 64 条序列、32,768 个 token，尾部分支样本更少。第十，no-voting 只关闭了递归 vote-to-router 反馈与 self-loop penalty，尚未分别关闭 router 投票和 stopping-head 投票；因此无法排除 off-manifold 偏移或把效应分解为路由与停止头。第十一，教师 PPL 为 4.63--8.11，显著低于学生的 19.13，容量压缩或训练不足可能影响深层停止行为。第十二，图 \ref{fig:training} 显示 45M token 时 PPL 仍在下降，训练可能尚未收敛；更长的训练可能改变 K 分布，本文不能排除这一点。
 
 \section{结论}
 
 本文对 VoteLoop-MoE v4.2 的机制做了范围明确的诊断。三个 seed 显示，模型主要停在 K=9--10；在完整停止分布中，前 8 步的停止概率接近零，K=9--10 才迅速上升；停止偏置与这一模式一致，但偏置单独不足以解释，训练成因也尚未被识别。推理时关闭递归投票反馈会使 CE 上升约 0.04，且固定 K=9 的对照表明这不仅是停止路径变化。固定 K 扫描在 8/9 组中把 K=9 判为最优或并列最优，而 K=10 之后持续恶化；动态 K 相对固定 K=9 只有很小且不确定的差异，当前没有证据证明动态深度节省了计算；同边际随机退出则比动态 K 高 0.02--0.11 PPL，但仍不改变“相对固定 K=9 无质量--计算收益”的判断。实际 K 与教师熵的关系跨 seed 不一致。本文因此支持“v4.2 的停止器如何产生集中在深层的 K 分布、投票对当前 checkpoint 的影响、动态策略相对固定 K 的差异”这一诊断性叙事，而不支持外部架构优劣或效率收益的主张。
+
+
+\bibliographystyle{tmlr}
+\bibliography{voteloop}
 
 \appendix
 
@@ -676,21 +676,8 @@ seed & domain & dyn PPL & random PPL & random std & $\Delta$ & meanK \\
 \end{tabular}
 \end{table}
 
-\begin{thebibliography}{99}
-\bibitem{shazeer2017} Noam Shazeer, Azalia Mirhoseini, Krzysztof Maziarz, Andy Davis, Quoc Le, Geoffrey Hinton, and Jeff Dean. Outrageously Large Neural Networks: The Sparsely-Gated Mixture-of-Experts Layer. In \emph{ICLR}, 2017.
-\bibitem{fedus2022} William Fedus, Barret Zoph, and Noam Shazeer. Switch Transformers: Scaling to Trillion Parameter Models with Simple and Efficient Sparsity. \emph{Journal of Machine Learning Research}, 23(120):1--39, 2022.
-\bibitem{muennighoff2024} Niklas Muennighoff, Luca Soldaini, Dirk Groeneveld, Kyle Lo, Jacob Morrison, Sewon Min, Weijia Shi, Pete Walsh, Oyvind Tafjord, Nathan Lambert, Yuling Gu, Shane Arora, Akshita Bhagia, Dustin Schwenk, David Wadden, Alexander Wettig, Binyuan Hui, Tim Dettmers, Douwe Kiela, Ali Farhadi, Noah A. Smith, Pang Wei Koh, Amanpreet Singh, and Hannaneh Hajishirzi. OLMoE: Open Mixture-of-Experts Language Models. arXiv:2409.02060, 2024.
-\bibitem{sun2024} Mingjie Sun, Xinlei Chen, J. Zico Kolter, and Zhuang Liu. Massive Activations in Large Language Models. arXiv:2402.17762, 2024.
-\bibitem{granite2024} IBM Granite Team. Granite 3.1 Language Models. Model card, 2024. \url{https://huggingface.co/ibm-granite/granite-3.1-1b-a400m-base}.
-\bibitem{dehghani2019} Mostafa Dehghani, Stephan Gouws, Oriol Vinyals, Jakob Uszkoreit, and \L{}ukasz Kaiser. Universal Transformers. In \emph{ICLR}, 2019. arXiv:1807.03819.
-\bibitem{elbayad2020} Mohamed Elbayad, Jiatao Gu, Edouard Grave, and Michael Auli. Depth-Adaptive Transformer. In \emph{ICLR}, 2020. arXiv:1910.10073.
-\bibitem{raposo2024} David Raposo, Sam Ritter, Blake Richards, Timothy Lillicrap, Peter Conway Humphreys, and Adam Santoro. Mixture-of-Depths: Dynamically Allocating Compute in Transformer-Based Language Models. arXiv:2404.02258, 2024.
-\bibitem{graves2016} Alex Graves. Adaptive Computation Time for Recurrent Neural Networks. arXiv:1603.08983, 2016.
-\bibitem{banino2021} Andrea Banino, Jan Balaguer, and Charles Blundell. PonderNet: Learning to Ponder. arXiv:2107.05407, 2021.
-\bibitem{schuster2022} Tal Schuster, Adam Fisch, Jai Gupta, Mostafa Dehghani, Dara Bahri, Vinh Tran, Yi Tay, and Donald Metzler. Confident Adaptive Language Modeling. In \emph{NeurIPS}, 2022. arXiv:2207.07061.
-\bibitem{elhoushi2024} Mostafa Elhoushi, Akshat Shrivastava, Diana Liskovich, Basil Hosmer, Bram Wasti, Liangzhen Lai, Anas Mahmoud, Bilge Acun, Saurabh Agarwal, Ahmed Roman, Ahmed A. Aly, Beidi Chen, and Carole-Jean Wu. LayerSkip: Enabling Early Exit Inference and Self-Speculative Decoding. In \emph{ACL}, 2024. arXiv:2404.16710.
-\bibitem{li2023} Pingzhi Li, Zhenyu Zhang, Prateek Yadav, Yi-Lin Sung, Yu Cheng, Mohit Bansal, and Tianlong Chen. Merge, Then Compress: Demystify Efficient SMoE with Hints from Its Routing Policy. In \emph{ICLR}, 2024. arXiv:2310.01334.
-\end{thebibliography}
+
+
 
 \end{document}
 

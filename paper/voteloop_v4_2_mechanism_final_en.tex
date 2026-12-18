@@ -1,20 +1,15 @@
 % !TEX program = pdflatex
-\documentclass[11pt,a4paper]{article}
-
-\usepackage[margin=2.2cm]{geometry}
-\usepackage[T1]{fontenc}
-\usepackage{lmodern}
+\documentclass[10pt]{article}
+\usepackage{tmlr}
 \usepackage{booktabs}
 \usepackage{tabularx}
 \usepackage{array}
 \usepackage{amsmath,amssymb}
 \usepackage{graphicx}
-\usepackage{xcolor}
-\usepackage{caption}
-\usepackage{enumitem}
-\usepackage{microtype}
-\usepackage{hyperref}
 \usepackage{placeins}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{url}
 
 \graphicspath{{./}}
 
@@ -27,23 +22,17 @@
   pdfauthor={VoteLoop Project}
 }
 
-\linespread{1.08}
-\setlength{\parindent}{1.5em}
-\setlength{\emergencystretch}{2em}
-\renewcommand{\thetable}{\Alph{table}}
-\captionsetup{font=small,labelsep=period}
-\setlist[itemize]{leftmargin=1.8em,itemsep=2pt,topsep=3pt}
-
 \newcommand{\code}[1]{\texttt{\detokenize{#1}}}
 
-\title{Mechanism Diagnostics of VoteLoop-MoE v4.2:\\[2pt]
-Stopping Behavior, Voting Effects, and Depth Allocation}
+\title{Mechanism Diagnostics of VoteLoop-MoE v4.2: Stopping Behavior, Voting Effects, and Depth Allocation}
 \author{VoteLoop Project}
-\date{December 2026}
+\def\month{12}
+\def\year{2026}
+\def\openreview{\url{https://openreview.net/forum?id=XXXX}}
 
 \begin{document}
-\pagestyle{plain}
 \maketitle
+
 
 \begin{abstract}
 VoteLoop-MoE v4.2 is intended to reduce functional redundancy in the middle layers of a mixture-of-experts (MoE) model through dual-pool expert sharing, and to let easy and hard examples use different computation depths. This paper studies whether these intentions are realized; it does not compare v4.2 with other compression architectures. Using the v4.2 logit-only protocol (45M tokens, about 206M trainable parameters in Phase 2, and eight Stage-2 KV layers) and three training seeds, we compare dynamic $K$, fixed $K$, inference-time no-voting, and the relation between actual $K$ and teacher entropy. Three-seed WikiText PPL is $19.13\pm0.28$, but depth varies substantially across seeds: WikiText $\mathrm{hiK}\ge10$ ranges from 7.5\% to 38.6\%. The complete stopping distribution shows that the conditional stopping hazard is near zero for $K<9$, with most stopping mass at $K=9$ and $K=10$; actual stopping depth is therefore concentrated at 9--10. Disabling recurrent voting feedback at inference raises WikiText CE by about 0.04; even at fixed $K=9$, disabling this feedback still raises CE by about 0.034--0.042, so the degradation is not merely caused by more iterations. The paired CE difference between dynamic $K$ and fixed $K=9$ ranges from $-0.0012$ to $-0.0051$; all three WikiText intervals include zero, and dynamic meanK is above 9. A same-marginal random-exit baseline has PPL 0.02--0.11 higher than the dynamic policy, supporting the value of token-conditional assignment over random assignment, although the seed-44 Cosmo/FineMath differences and seed-42 FineMath (0.033) are close to the 0.03 self-check noise bound. We still do not claim a quality--compute benefit relative to fixed $K=9$. Recomputing with actual chosen $K$ yields inconsistent $K$--teacher-entropy relations across seeds; teacher-CE and student-CE tercile buckets do not show $K$ increasing monotonically with difficulty, so we do not claim difficulty-based depth allocation. The cost benchmark is explicitly framed as an audit of the current implementation, not as an architectural speed claim. These results support an empirical study of the mechanisms in v4.2, but they neither identify the training cause of the observed stopping pattern nor establish that dynamic depth saves computation.
@@ -51,7 +40,7 @@ VoteLoop-MoE v4.2 is intended to reduce functional redundancy in the middle laye
 
 \section{Introduction}
 
-Mixture-of-experts (MoE) models route each token to a small number of experts through top-$k$ routing, increasing total parameter count while controlling the activated computation for each token \cite{shazeer2017,fedus2022}. The structure has been widely used in open models \cite{muennighoff2024,granite2024}. For deployment, however, layer-wise expert storage, inter-layer repetition, and KV-cache costs remain real. A natural compression idea is to merge experts with similar functions into cross-layer shared pools and to use several recurrent stations to decide how deeply each token should run. The dual-pool structure of v4.2 is an instance of this idea: it keeps anchor layers at the beginning and end, builds a shallow-mid pool and a deep pool in the middle, and cycles through eight Stage-2 stations.
+Mixture-of-experts (MoE) models route each token to a small number of experts through top-$k$ routing, increasing total parameter count while controlling the activated computation for each token \citep{shazeer2017,fedus2022}. The structure has been widely used in open models \citep{muennighoff2024,granite2024}. For deployment, however, layer-wise expert storage, inter-layer repetition, and KV-cache costs remain real. A natural compression idea is to merge experts with similar functions into cross-layer shared pools and to use several recurrent stations to decide how deeply each token should run. The dual-pool structure of v4.2 is an instance of this idea: it keeps anchor layers at the beginning and end, builds a shallow-mid pool and a deep pool in the middle, and cycles through eight Stage-2 stations.
 
 The design of v4.2 targets two problems. First, middle layers of an MoE model can contain functional redundancy and repetition: if experts at different layers are highly similar, storing them separately would waste parameters. Second, the original model tends to use the same depth for easy and hard examples; the goal is to let easy examples stop earlier and hard examples run longer. To preserve quality after compression, v4.2 also uses expert voting to produce routing and stopping signals. These are design intentions, not conclusions of this paper.
 
@@ -67,11 +56,11 @@ This paper is an empirical diagnosis, not a comparison of new methods. We use on
 
 \section{Related Work}
 
-Sparse-gated MoE uses top-$k$ routing to control activated computation while increasing total parameters \cite{shazeer2017,fedus2022}; recent open models have extended this structure to multi-scale training \cite{muennighoff2024}. Compression work on MoE falls roughly into three groups. The first prunes or removes layers and exploits redundancy outside anchor layers and layers with large activations. The second merges experts within layers \cite{li2023}. The third uses weight sharing or recurrent reuse to tie computation at different depths to a small set of shared modules. Universal Transformers studied recurrent depth with shared parameters \cite{dehghani2019}; v4.2 additionally shares attention stations and cross-layer expert pools and cycles between pools.
+Sparse-gated MoE uses top-$k$ routing to control activated computation while increasing total parameters \citep{shazeer2017,fedus2022}; recent open models have extended this structure to multi-scale training \citep{muennighoff2024}. Compression work on MoE falls roughly into three groups. The first prunes or removes layers and exploits redundancy outside anchor layers and layers with large activations. The second merges experts within layers \citep{li2023}. The third uses weight sharing or recurrent reuse to tie computation at different depths to a small set of shared modules. Universal Transformers studied recurrent depth with shared parameters \citep{dehghani2019}; v4.2 additionally shares attention stations and cross-layer expert pools and cycles between pools.
 
-Dynamic depth and early stopping provide another route to lower average computation. Depth-Adaptive Transformer allows different tokens to exit at different layers \cite{elbayad2020}, and Mixture-of-Depths formulates dynamic computation allocation as a capacity constraint \cite{raposo2024}. These methods differ from a sequential recurrent structure in that v4.2's exit condition can only choose a prefix along the station order, with the stopping threshold applied to cumulative stopping probability. Our $K$-sweep, fixed-$K$ controls, and stopping diagnostics test where this sequential structure locks effective depth in the present setup. Adaptive Computation Time and PonderNet formulate halting via stepwise halting probabilities and cumulative/survival distributions \cite{graves2016,banino2021}; our $q_t=S_{t-1}p_t$ uses the same survival-distribution notation. CALM and LayerSkip apply early exit to large language models \cite{schuster2022,elhoushi2024}.
+Dynamic depth and early stopping provide another route to lower average computation. Depth-Adaptive Transformer allows different tokens to exit at different layers \citep{elbayad2020}, and Mixture-of-Depths formulates dynamic computation allocation as a capacity constraint \citep{raposo2024}. These methods differ from a sequential recurrent structure in that v4.2's exit condition can only choose a prefix along the station order, with the stopping threshold applied to cumulative stopping probability. Our $K$-sweep, fixed-$K$ controls, and stopping diagnostics test where this sequential structure locks effective depth in the present setup. Adaptive Computation Time and PonderNet formulate halting via stepwise halting probabilities and cumulative/survival distributions \citep{graves2016,banino2021}; our $q_t=S_{t-1}p_t$ uses the same survival-distribution notation. CALM and LayerSkip apply early exit to large language models \citep{schuster2022,elhoushi2024}.
 
-Massive-activation work suggests that boundary layers and a few large-activation dimensions are especially sensitive to compression \cite{sun2024}; this is one motivation for retaining anchor layers in v4.2 rather than pooling all layers. We do not directly compare v4.2 with those external works; they frame the research questions and evaluation scope.
+Massive-activation work suggests that boundary layers and a few large-activation dimensions are especially sensitive to compression \citep{sun2024}; this is one motivation for retaining anchor layers in v4.2 rather than pooling all layers. We do not directly compare v4.2 with those external works; they frame the research questions and evaluation scope.
 
 \section{Architecture, Training Setup, and Statistical Definitions}
 
@@ -408,6 +397,10 @@ First, only three training seeds are available; variance estimates have high unc
 
 This paper gives a bounded mechanism diagnosis of VoteLoop-MoE v4.2. Three seeds show that the model mainly stops at $K=9$--10; in the complete stopping distribution, the first eight steps have near-zero stopping probability and probability rises sharply at $K=9$--10. The stopping bias is consistent with this pattern, but bias alone is insufficient and its training cause remains unidentified. Inference-time no-voting raises CE by about 0.04, and the fixed-$K=9$ control indicates that this is not only a stopping-path change. The fixed-$K$ sweep identifies $K=9$ as the unique or tied optimum in 8/9 groups, with worsening after $K=10$; dynamic $K$ differs only slightly and uncertainly from fixed $K=9$, and there is currently no evidence that dynamic depth saves computation. The same-marginal random-exit baseline is 0.02--0.11 PPL above dynamic $K$, but this does not change the conclusion of no quality--compute benefit relative to fixed $K=9$. The relation between actual $K$ and teacher entropy is inconsistent across seeds. The paper therefore supports a diagnostic narrative about how the v4.2 stopper produces concentrated deep $K$ distributions, the inference-time effect of voting, and the difference between dynamic and fixed-$K$ policies. It does not support claims of external architectural superiority or efficiency gains.
 
+
+\bibliographystyle{tmlr}
+\bibliography{voteloop}
+
 \appendix
 
 \section{Complete K-Sweep}
@@ -678,20 +671,7 @@ seed & domain & dyn PPL & random PPL & random std & $\Delta$ & meanK \\
 \end{tabular}
 \end{table}
 
-\begin{thebibliography}{99}
-\bibitem{shazeer2017} Noam Shazeer, Azalia Mirhoseini, Krzysztof Maziarz, Andy Davis, Quoc Le, Geoffrey Hinton, and Jeff Dean. Outrageously Large Neural Networks: The Sparsely-Gated Mixture-of-Experts Layer. In \emph{ICLR}, 2017.
-\bibitem{fedus2022} William Fedus, Barret Zoph, and Noam Shazeer. Switch Transformers: Scaling to Trillion Parameter Models with Simple and Efficient Sparsity. \emph{Journal of Machine Learning Research}, 23(120):1--39, 2022.
-\bibitem{muennighoff2024} Niklas Muennighoff, Luca Soldaini, Dirk Groeneveld, Kyle Lo, Jacob Morrison, Sewon Min, Weijia Shi, Pete Walsh, Oyvind Tafjord, Nathan Lambert, Yuling Gu, Shane Arora, Akshita Bhagia, Dustin Schwenk, David Wadden, Alexander Wettig, Binyuan Hui, Tim Dettmers, Douwe Kiela, Ali Farhadi, Noah A. Smith, Pang Wei Koh, Amanpreet Singh, and Hannaneh Hajishirzi. OLMoE: Open Mixture-of-Experts Language Models. arXiv:2409.02060, 2024.
-\bibitem{sun2024} Mingjie Sun, Xinlei Chen, J. Zico Kolter, and Zhuang Liu. Massive Activations in Large Language Models. arXiv:2402.17762, 2024.
-\bibitem{granite2024} IBM Granite Team. Granite 3.1 Language Models. Model card, 2024. \url{https://huggingface.co/ibm-granite/granite-3.1-1b-a400m-base}.
-\bibitem{dehghani2019} Mostafa Dehghani, Stephan Gouws, Oriol Vinyals, Jakob Uszkoreit, and \L{}ukasz Kaiser. Universal Transformers. In \emph{ICLR}, 2019. arXiv:1807.03819.
-\bibitem{elbayad2020} Mohamed Elbayad, Jiatao Gu, Edouard Grave, and Michael Auli. Depth-Adaptive Transformer. In \emph{ICLR}, 2020. arXiv:1910.10073.
-\bibitem{raposo2024} David Raposo, Sam Ritter, Blake Richards, Timothy Lillicrap, Peter Conway Humphreys, and Adam Santoro. Mixture-of-Depths: Dynamically Allocating Compute in Transformer-Based Language Models. arXiv:2404.02258, 2024.
-\bibitem{graves2016} Alex Graves. Adaptive Computation Time for Recurrent Neural Networks. arXiv:1603.08983, 2016.
-\bibitem{banino2021} Andrea Banino, Jan Balaguer, and Charles Blundell. PonderNet: Learning to Ponder. arXiv:2107.05407, 2021.
-\bibitem{schuster2022} Tal Schuster, Adam Fisch, Jai Gupta, Mostafa Dehghani, Dara Bahri, Vinh Tran, Yi Tay, and Donald Metzler. Confident Adaptive Language Modeling. In \emph{NeurIPS}, 2022. arXiv:2207.07061.
-\bibitem{elhoushi2024} Mostafa Elhoushi, Akshat Shrivastava, Diana Liskovich, Basil Hosmer, Bram Wasti, Liangzhen Lai, Anas Mahmoud, Bilge Acun, Saurabh Agarwal, Ahmed Roman, Ahmed A. Aly, Beidi Chen, and Carole-Jean Wu. LayerSkip: Enabling Early Exit Inference and Self-Speculative Decoding. In \emph{ACL}, 2024. arXiv:2404.16710.
-\bibitem{li2023} Pingzhi Li, Zhenyu Zhang, Prateek Yadav, Yi-Lin Sung, Yu Cheng, Mohit Bansal, and Tianlong Chen. Merge, Then Compress: Demystify Efficient SMoE with Hints from Its Routing Policy. In \emph{ICLR}, 2024. arXiv:2310.01334.
-\end{thebibliography}
+
+
 
 \end{document}
