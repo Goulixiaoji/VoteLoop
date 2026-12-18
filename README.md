@@ -5,8 +5,10 @@ Public repository for the Chinese paper and reproducibility artifacts of the
 
 ## Paper
 
+- [English submission-final manuscript (PDF)](paper/voteloop_v4_2_mechanism_final_en.pdf)
+- [English LaTeX source](paper/voteloop_v4_2_mechanism_final_en.tex)
 - [Chinese final manuscript (PDF)](paper/voteloop_v4_2_mechanism_final.pdf)
-- [LaTeX source](paper/voteloop_v4_2_mechanism_final.tex)
+- [Chinese LaTeX source](paper/voteloop_v4_2_mechanism_final.tex)
 - Figures: [K distribution](paper/fig_kdist.pdf), [conditional stop probability](paper/fig_stopprob.pdf)
 
 The paper is a **diagnostic study**, not an efficiency claim. Its main scope is:
