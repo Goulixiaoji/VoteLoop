@@ -56,6 +56,8 @@ v4.2 设计时想要解决两个问题。第一，原 MoE 中间层存在功能�
 
 本文是实证诊断，不是新方法的胜负比较。我们只使用 v4.2 的 logit-only 训练设置、seed 42/43/44，不做跨架构 bridge，不做 full fine-tune，也不声称 VoteLoop 优于其他架构。贡献有四点。第一，报告三个 seed 的 PPL、meanK、K 分布和停止概率，并明确种子间差异。第二，补 no-voting 的深度指标和固定 K=9 对照，说明投票的影响不完全是 K 变化。第三，给出动态 K 对固定 K=8/9 的逐 seed、逐域对照、完整固定 K-sweep 和同边际随机退出基线，同时明确区间只描述固定 checkpoint 下的序列抽样。第四，澄清“K 集中在 9--10”是观察结果，缺少 budget-loss 对照和训练过程证据，因此不把“没有早停激励”写成已证实原因。
 
+超出 v4.2 本身，这些观察对 MoE 压缩与自适应计算研究有三点启示。第一，单个 seed 的深度分布不足以概括压缩流程的行为，需要报告 seed 级诊断。第二，平均条件停止概率会掩盖 token 级宽分布和结构边界，例如从不同站点到重复经过 Pool B 的转变。第三，只与固定 $K=8$ 对比会误判动态深度的收益；需要完整 $K$-sweep 与同边际随机退出基线，才能区分真正的 token 条件化分配与边际 $K$ 分布变化。
+
 \section{相关工作}
 
 稀疏门控 MoE 用 top-$k$ 路由在扩大总参数的同时控制激活计算\citep{shazeer2017,fedus2022}；近年的开放模型进一步把它扩展到多规模训练\citep{muennighoff2024}。围绕 MoE 的压缩工作大致有三类：第一类是层间剪枝或丢层，利用端层与带大激活层之外的结构冗余；第二类是层内专家合并\citep{li2023}；第三类是权重共享或循环复用，把不同深度的计算绑定到少量共享模块。Universal Transformer 等工作研究了跨层共享的循环深度\citep{dehghani2019}，而 v4.2 同时共享注意力站点和跨层专家池，并在池之间循环。
@@ -148,7 +150,7 @@ no-voting 消融在推理时关闭投票反馈，权重不变。具体实现是�
 
 {\small\raggedright
 \textbf{代码与配置。} 训练与评测脚本位于 \code{code/training/} 与 \code{code/analysis/}：\code{code/training/train_logitonly_v4_2.py}（训练）、\code{code/analysis/analyze_v42_mechanism.py}（停止概率）、\code{code/analysis/paired_dynamic_fixed.py} 和 \code{code/analysis/no_vote_fixed_control.py}（固定 K/投票对照）；\newline
-数据与模型脚本为 \code{code/training/prepare_data_v4_2.py}、\code{code/training/model_v4_2_dualpool.py} 和 \code{code/training/surgery_dualpool_v4_2.py}。主训练使用 \texttt{-{}-seed 42|43|44} 与 \texttt{-{}-logit\_only}。代码、结果和论文源文件在匿名补充材料中提供（如录用后将公开）；本文所列超参来自对应脚本的默认配置。\code{dataset_manifest.json} 记录了数据 revision 和派生数组 SHA256。
+数据与模型脚本为 \code{code/training/prepare_data_v4_2.py}、\code{code/training/model_v4_2_dualpool.py} 和 \code{code/training/surgery_dualpool_v4_2.py}。主训练使用 \texttt{-{}-seed 42|43|44} 与 \texttt{-{}-logit\_only}。代码、结果和论文源文件在匿名补充材料中提供（录用后将公开）；本文所列超参来自对应脚本的默认配置。\code{dataset_manifest.json} 记录了数据 revision 和派生数组 SHA256。
 \par}
 
 \textbf{停止概率实现。} \code{analyze_v42_mechanism.py} 以 \code{return_all_steps=True} 运行完整的 12 步前向，读取每步的 \code{p_stop}，按第 3.2 节定义构造 $q_t$ 并重建 chosen K；动态评测本身使用累积 $q$ 的 0.5 阈值。最终主表与 K 分布来自 report 的 dynamic 评测；相关性分析使用完整停止分布重构的 chosen K，两者的 meanK 差小于 0.01。K 分布、停止概率和相关性均固定在同一组验证窗口上。
@@ -403,11 +405,11 @@ seed44 的 WikiText 有 91.0\% 的 token 取 K=9（KStd 0.340），值域压缩�
 
 \subsubsection*{可复现性声明}
 
-4.5 节说明了模型与 tokenizer snapshot、数据 revision、tokenized-array manifest、训练配置、验证窗口和停止概率实现。代码、结果和论文源文件在匿名补充材料中提供；\code{dataset_manifest.json} 记录数据 revision 和派生数组 SHA256。重建 tokenized arrays 需按 4.5 节从固定数据 revision 进行。
+3.3 节与 4.5 节说明了模型与 tokenizer snapshot、数据 revision、tokenized-array manifest、训练配置、验证窗口和停止概率实现。代码、结果和论文源文件在匿名补充材料中提供；\code{dataset_manifest.json} 记录数据 revision 和派生数组 SHA256。重建 tokenized arrays 需按 4.5 节从固定数据 revision 进行。
 
 \subsubsection*{更广泛影响声明}
 
-本文是对已有稀疏 MoE 模型的小规模机制诊断研究，不发布新模型或部署系统，未见明显直接负面社会影响。压缩与自适应计算方法的一般性风险属于该研究方向，而非本研究特有。
+本文是对已有稀疏 MoE 模型的双池压缩变体开展的小规模机制诊断研究，不发布新模型或部署系统，未见明显直接负面社会影响。压缩与自适应计算方法的一般性风险属于该研究方向，而非本研究特有。
 
 \bibliographystyle{tmlr}
 \bibliography{voteloop}
