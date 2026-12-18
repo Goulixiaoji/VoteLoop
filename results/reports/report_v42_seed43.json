@@ -1,0 +1,1981 @@
+{
+  "version": "v4.2-dualpool-64x2-8station-anticollapse",
+  "station_layers": [
+    6,
+    8,
+    10,
+    12,
+    14,
+    16,
+    18,
+    20
+  ],
+  "config": {
+    "model_id": "/root/autodl-tmp/hf_cache/hub/models--ibm-granite--granite-3.1-1b-a400m-base/snapshots/408b6e90baab8cf24f4aa9f8e19703ffa0a53b29",
+    "train_npy": "/root/autodl-tmp/moe_v4_2/data/train_chunks_45m.npy",
+    "v3_data_dir": "/root/autodl-tmp/moe_v3/data",
+    "surgery_dir": "/root/autodl-tmp/moe_v4_2/surgeries",
+    "out_dir": "/root/autodl-tmp/moe_v4_2_closure/revision_v3_2/runs/v42_logitonly_seed43",
+    "station_layers": "6,8,10,12,14,16,18,20",
+    "k_max": 12,
+    "adapter_rank": 32,
+    "veto_tau": 2.0,
+    "phase1_tokens": 5000000,
+    "phase2_tokens": 40000000,
+    "micro_batch": 8,
+    "grad_accum": 4,
+    "lr_p1": 0.0008,
+    "lr_p2_adapt": 0.0003,
+    "lr_p2_exp": 0.00015,
+    "weight_decay": 0.01,
+    "kl_temp": 2.0,
+    "kl_temp_final": 1.0,
+    "lambda_kl": 1.0,
+    "lambda_ce": 0.1,
+    "lambda_ce_final": 0.3,
+    "lambda_hid": 0.0,
+    "lambda_budget_max": 0.0,
+    "k_target_final": 7.0,
+    "p_deep": 0.0,
+    "logit_only": true,
+    "eval_every": 150,
+    "stage2_end": 22,
+    "seed": 43,
+    "device": "cuda"
+  },
+  "teacher": {
+    "total_params": 1334625280,
+    "val": {
+      "cosmo": {
+        "ce": 1.5337,
+        "ppl": 4.635,
+        "tokens": 32768,
+        "sec": 1.32
+      },
+      "finemath": {
+        "ce": 1.6919,
+        "ppl": 5.43,
+        "tokens": 32768,
+        "sec": 0.87
+      },
+      "wikitext": {
+        "ce": 2.0933,
+        "ppl": 8.111,
+        "tokens": 32768,
+        "sec": 0.86
+      }
+    }
+  },
+  "zero_shot": {
+    "raw": {
+      "wt_k4": {
+        "ce": 10.2109,
+        "ppl": 27199.055,
+        "tokens": 32768,
+        "sec": 0.92,
+        "mean_k": 4.0,
+        "k_hist": [
+          0,
+          0,
+          0,
+          32768,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "wt_k8": {
+        "ce": 6.5312,
+        "ppl": 686.255,
+        "tokens": 32768,
+        "sec": 1.3,
+        "mean_k": 8.0,
+        "k_hist": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          32768,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "total_params": 709395982
+    },
+    "procrustes": {
+      "wt_k4": {
+        "ce": 11.1719,
+        "ppl": 71102.303,
+        "tokens": 32768,
+        "sec": 0.82,
+        "mean_k": 4.0,
+        "k_hist": [
+          0,
+          0,
+          0,
+          32768,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "wt_k8": {
+        "ce": 6.9395,
+        "ppl": 1032.206,
+        "tokens": 32768,
+        "sec": 1.29,
+        "mean_k": 8.0,
+        "k_hist": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          32768,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "total_params": 709395982
+    }
+  },
+  "selected_surgery_variant": "raw",
+  "phase1": {
+    "phase": "phase1",
+    "steps": 305,
+    "tokens": 4997120,
+    "elapsed_sec": 1994.7,
+    "tokens_per_sec": 2505.1,
+    "peak_vram_gb": 10.75,
+    "val": {
+      "cosmo": {
+        "ce": 4.3115,
+        "ppl": 74.554,
+        "tokens": 32768,
+        "sec": 1.59,
+        "mean_k": 8.071,
+        "k_hist": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          2,
+          31059,
+          1365,
+          191,
+          35,
+          116
+        ]
+      },
+      "finemath": {
+        "ce": 3.25,
+        "ppl": 25.79,
+        "tokens": 32768,
+        "sec": 1.5,
+        "mean_k": 8.034,
+        "k_hist": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          7,
+          32008,
+          571,
+          86,
+          8,
+          88
+        ]
+      },
+      "wikitext": {
+        "ce": 4.0723,
+        "ppl": 58.69,
+        "tokens": 32768,
+        "sec": 1.51,
+        "mean_k": 8.057,
+        "k_hist": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          3,
+          31415,
+          1055,
+          162,
+          36,
+          97
+        ]
+      }
+    },
+    "checkpoint": "/root/autodl-tmp/moe_v4_2_closure/revision_v3_2/runs/v42_logitonly_seed43/student_v4_2_phase1.pt"
+  },
+  "phase2": {
+    "phase": "phase2",
+    "steps": 2441,
+    "tokens": 39993344,
+    "elapsed_sec": 17214.4,
+    "tokens_per_sec": 2323.2,
+    "peak_vram_gb": 11.96,
+    "val": {
+      "cosmo": {
+        "ce": 2.4482,
+        "ppl": 11.568,
+        "tokens": 32768,
+        "sec": 1.8,
+        "mean_k": 9.337,
+        "k_hist": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          71,
+          22557,
+          9354,
+          606,
+          180
+        ]
+      },
+      "finemath": {
+        "ce": 2.3169,
+        "ppl": 10.144,
+        "tokens": 32768,
+        "sec": 1.75,
+        "mean_k": 9.385,
+        "k_hist": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          135,
+          20939,
+          10785,
+          767,
+          142
+        ]
+      },
+      "wikitext": {
+        "ce": 2.9365,
+        "ppl": 18.85,
+        "tokens": 32768,
+        "sec": 1.74,
+        "mean_k": 9.349,
+        "k_hist": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          97,
+          22265,
+          9458,
+          770,
+          178
+        ]
+      }
+    },
+    "checkpoint": "/root/autodl-tmp/moe_v4_2_closure/revision_v3_2/runs/v42_logitonly_seed43/student_v4_2_phase2.pt"
+  },
+  "gate1_val_dynamic_softmin": {
+    "cosmo": {
+      "ce": 2.4482,
+      "ppl": 11.568,
+      "tokens": 32768,
+      "sec": 1.75,
+      "mean_k": 9.334,
+      "k_hist": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        73,
+        22615,
+        9318,
+        587,
+        175
+      ]
+    },
+    "finemath": {
+      "ce": 2.3169,
+      "ppl": 10.144,
+      "tokens": 32768,
+      "sec": 1.73,
+      "mean_k": 9.384,
+      "k_hist": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        140,
+        20964,
+        10760,
+        761,
+        143
+      ]
+    },
+    "wikitext": {
+      "ce": 2.9346,
+      "ppl": 18.813,
+      "tokens": 32768,
+      "sec": 1.73,
+      "mean_k": 9.349,
+      "k_hist": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        99,
+        22252,
+        9472,
+        763,
+        182
+      ]
+    }
+  },
+  "gate1_val_dynamic_majority": {
+    "cosmo": {
+      "ce": 2.4492,
+      "ppl": 11.579,
+      "tokens": 32768,
+      "sec": 1.73,
+      "mean_k": 9.049,
+      "k_hist": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        2,
+        1694,
+        28040,
+        2860,
+        61,
+        111
+      ]
+    },
+    "finemath": {
+      "ce": 2.3169,
+      "ppl": 10.144,
+      "tokens": 32768,
+      "sec": 1.7,
+      "mean_k": 9.093,
+      "k_hist": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1071,
+        27807,
+        3747,
+        54,
+        89
+      ]
+    },
+    "wikitext": {
+      "ce": 2.9355,
+      "ppl": 18.832,
+      "tokens": 32768,
+      "sec": 1.71,
+      "mean_k": 9.02,
+      "k_hist": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        2252,
+        27850,
+        2513,
+        69,
+        83
+      ]
+    }
+  },
+  "gate2_k_sweep_3domain": {
+    "K=4": {
+      "cosmo": {
+        "ce": 5.1523,
+        "ppl": 172.836,
+        "tokens": 32768,
+        "sec": 0.83,
+        "mean_k": 4.0,
+        "k_hist": [
+          0,
+          0,
+          0,
+          32768,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "finemath": {
+        "ce": 4.377,
+        "ppl": 79.595,
+        "tokens": 32768,
+        "sec": 0.83,
+        "mean_k": 4.0,
+        "k_hist": [
+          0,
+          0,
+          0,
+          32768,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "wikitext": {
+        "ce": 5.1855,
+        "ppl": 178.671,
+        "tokens": 32768,
+        "sec": 0.86,
+        "mean_k": 4.0,
+        "k_hist": [
+          0,
+          0,
+          0,
+          32768,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "K=6": {
+      "cosmo": {
+        "ce": 3.4697,
+        "ppl": 32.128,
+        "tokens": 32768,
+        "sec": 1.05,
+        "mean_k": 6.0,
+        "k_hist": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          32768,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "finemath": {
+        "ce": 2.9932,
+        "ppl": 19.949,
+        "tokens": 32768,
+        "sec": 1.05,
+        "mean_k": 6.0,
+        "k_hist": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          32768,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "wikitext": {
+        "ce": 3.665,
+        "ppl": 39.058,
+        "tokens": 32768,
+        "sec": 1.04,
+        "mean_k": 6.0,
+        "k_hist": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          32768,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "K=8": {
+      "cosmo": {
+        "ce": 2.498,
+        "ppl": 12.159,
+        "tokens": 32768,
+        "sec": 1.3,
+        "mean_k": 8.0,
+        "k_hist": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          32768,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "finemath": {
+        "ce": 2.3491,
+        "ppl": 10.476,
+        "tokens": 32768,
+        "sec": 1.29,
+        "mean_k": 8.0,
+        "k_hist": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          32768,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "wikitext": {
+        "ce": 2.9609,
+        "ppl": 19.316,
+        "tokens": 32768,
+        "sec": 1.28,
+        "mean_k": 8.0,
+        "k_hist": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          32768,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "K=9": {
+      "cosmo": {
+        "ce": 2.4521,
+        "ppl": 11.613,
+        "tokens": 32768,
+        "sec": 1.4,
+        "mean_k": 9.0,
+        "k_hist": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          32768,
+          0,
+          0,
+          0
+        ]
+      },
+      "finemath": {
+        "ce": 2.3184,
+        "ppl": 10.159,
+        "tokens": 32768,
+        "sec": 1.4,
+        "mean_k": 9.0,
+        "k_hist": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          32768,
+          0,
+          0,
+          0
+        ]
+      },
+      "wikitext": {
+        "ce": 2.9355,
+        "ppl": 18.832,
+        "tokens": 32768,
+        "sec": 1.39,
+        "mean_k": 9.0,
+        "k_hist": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          32768,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "K=10": {
+      "cosmo": {
+        "ce": 2.4531,
+        "ppl": 11.625,
+        "tokens": 32768,
+        "sec": 1.51,
+        "mean_k": 10.0,
+        "k_hist": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          32768,
+          0,
+          0
+        ]
+      },
+      "finemath": {
+        "ce": 2.3188,
+        "ppl": 10.164,
+        "tokens": 32768,
+        "sec": 1.5,
+        "mean_k": 10.0,
+        "k_hist": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          32768,
+          0,
+          0
+        ]
+      },
+      "wikitext": {
+        "ce": 2.9443,
+        "ppl": 18.998,
+        "tokens": 32768,
+        "sec": 1.5,
+        "mean_k": 10.0,
+        "k_hist": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          32768,
+          0,
+          0
+        ]
+      }
+    },
+    "K=11": {
+      "cosmo": {
+        "ce": 2.4639,
+        "ppl": 11.75,
+        "tokens": 32768,
+        "sec": 1.61,
+        "mean_k": 11.0,
+        "k_hist": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          32768,
+          0
+        ]
+      },
+      "finemath": {
+        "ce": 2.3291,
+        "ppl": 10.269,
+        "tokens": 32768,
+        "sec": 1.59,
+        "mean_k": 11.0,
+        "k_hist": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          32768,
+          0
+        ]
+      },
+      "wikitext": {
+        "ce": 2.9609,
+        "ppl": 19.316,
+        "tokens": 32768,
+        "sec": 1.6,
+        "mean_k": 11.0,
+        "k_hist": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          32768,
+          0
+        ]
+      }
+    },
+    "K=12": {
+      "cosmo": {
+        "ce": 2.4834,
+        "ppl": 11.982,
+        "tokens": 32768,
+        "sec": 1.7,
+        "mean_k": 12.0,
+        "k_hist": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          32768
+        ]
+      },
+      "finemath": {
+        "ce": 2.3389,
+        "ppl": 10.369,
+        "tokens": 32768,
+        "sec": 1.69,
+        "mean_k": 12.0,
+        "k_hist": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          32768
+        ]
+      },
+      "wikitext": {
+        "ce": 2.9824,
+        "ppl": 19.736,
+        "tokens": 32768,
+        "sec": 1.69,
+        "mean_k": 12.0,
+        "k_hist": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          32768
+        ]
+      }
+    }
+  },
+  "gate3_difficulty_halting": {
+    "wikitext": {
+      "mean_k_all": 9.35,
+      "mean_k_easy_stopword": 9.413,
+      "mean_k_digits_ops": 9.677,
+      "mean_k_content": 9.278
+    },
+    "cosmo": {
+      "mean_k_all": 9.334,
+      "mean_k_easy_stopword": 9.579,
+      "mean_k_digits_ops": 9.641,
+      "mean_k_content": 9.267
+    },
+    "finemath": {
+      "mean_k_all": 9.385,
+      "mean_k_easy_stopword": 9.488,
+      "mean_k_digits_ops": 9.517,
+      "mean_k_content": 9.316
+    }
+  },
+  "gate3_entropy_corr": {
+    "cosmo": {
+      "exp_k_mean": 9.358,
+      "exp_k_std": 0.506,
+      "dyn_k_mean": 9.332,
+      "dyn_k_std": 0.541,
+      "high_k_ratio_ge10": 0.3053,
+      "early_k_ratio_le6": 0.0,
+      "corr_k_ent": -0.116
+    },
+    "finemath": {
+      "exp_k_mean": 9.405,
+      "exp_k_std": 0.508,
+      "dyn_k_mean": 9.385,
+      "dyn_k_std": 0.558,
+      "high_k_ratio_ge10": 0.3586,
+      "early_k_ratio_le6": 0.0,
+      "corr_k_ent": -0.074
+    },
+    "wikitext": {
+      "exp_k_mean": 9.38,
+      "exp_k_std": 0.515,
+      "dyn_k_mean": 9.347,
+      "dyn_k_std": 0.56,
+      "high_k_ratio_ge10": 0.3179,
+      "early_k_ratio_le6": 0.0,
+      "corr_k_ent": -0.1205
+    }
+  },
+  "gate4_causal_ablations_wt": {
+    "base_softmin": {
+      "ce": 2.9346,
+      "ppl": 18.813,
+      "tokens": 32768,
+      "sec": 1.73,
+      "mean_k": 9.349,
+      "k_hist": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        99,
+        22252,
+        9472,
+        763,
+        182
+      ]
+    },
+    "majority_rule": {
+      "ce": 2.9355,
+      "ppl": 18.832,
+      "tokens": 32768,
+      "sec": 1.71,
+      "mean_k": 9.02,
+      "k_hist": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        2252,
+        27850,
+        2513,
+        69,
+        83
+      ]
+    },
+    "no_voting": {
+      "ce": 2.9756,
+      "ppl": 19.601,
+      "tokens": 32768,
+      "sec": 1.72,
+      "mean_k": 9.562,
+      "k_hist": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        191,
+        16138,
+        14508,
+        1686,
+        245
+      ]
+    },
+    "no_voting_delta_ce": 0.041,
+    "no_experts": {
+      "ce": 6.1953,
+      "ppl": 490.445,
+      "tokens": 32768,
+      "sec": 0.43,
+      "mean_k": 3.0,
+      "k_hist": [
+        0,
+        0,
+        32768,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "no_experts_delta_ce": 3.2607,
+    "swap_experts": {
+      "ce": 4.6484,
+      "ppl": 104.422,
+      "tokens": 32768,
+      "sec": 1.7,
+      "mean_k": 11.807,
+      "k_hist": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        27,
+        142,
+        367,
+        1303,
+        1903,
+        29025
+      ]
+    },
+    "swap_experts_delta_ce": 1.7138
+  },
+  "gate5_routing_health": {
+    "pool_a_dead": 0,
+    "pool_a_min": 70.0,
+    "pool_a_max": 48824.0,
+    "pool_b_dead": 1,
+    "pool_b_min": 0.0,
+    "pool_b_max": 140434.0,
+    "total_dead": 1
+  },
+  "gate6_generation": {
+    "fact_score_greedy": "1/6",
+    "fact_score_sample": "2/6",
+    "samples": [
+      {
+        "tag": "fact_france",
+        "prompt": "The capital of France is",
+        "greedy": " the city of Louis-Virginia. The city is located in the state of Louisiana, which is a state of Louisiana.\n\nThe city is a state of Lou",
+        "greedy_hit": false,
+        "greedy_k_trace": [
+          [
+            " the",
+            9
+          ],
+          [
+            " city",
+            9
+          ],
+          [
+            " of",
+            9
+          ],
+          [
+            " L",
+            9
+          ],
+          [
+            "ou",
+            9
+          ],
+          [
+            "is",
+            9
+          ],
+          [
+            "-",
+            9
+          ],
+          [
+            "V",
+            10
+          ],
+          [
+            "irgin",
+            11
+          ],
+          [
+            "ia",
+            9
+          ],
+          [
+            ".",
+            10
+          ],
+          [
+            " The",
+            9
+          ]
+        ],
+        "sample": " called the Papau River.\n\n## How To Create a Papau River\n\nThis is where you will create a pancake recipe. When you make it, you have to make a",
+        "sample_hit": false
+      },
+      {
+        "tag": "fact_armstrong",
+        "prompt": "In 1969, Neil Armstrong became the first person to",
+        "greedy": " be a member of the National Academy of Science and Technology. He was a member of the National Academy of Science and Technology, and was a member of the National Academy of Science and Technology. He was a",
+        "greedy_hit": false,
+        "greedy_k_trace": [
+          [
+            " be",
+            9
+          ],
+          [
+            " a",
+            9
+          ],
+          [
+            " member",
+            9
+          ],
+          [
+            " of",
+            10
+          ],
+          [
+            " the",
+            9
+          ],
+          [
+            " National",
+            9
+          ],
+          [
+            " A",
+            9
+          ],
+          [
+            "cademy",
+            9
+          ],
+          [
+            " of",
+            10
+          ],
+          [
+            " Science",
+            9
+          ],
+          [
+            " and",
+            10
+          ],
+          [
+            " Technology",
+            10
+          ]
+        ],
+        "sample": " live in the United States. He was born into the U.S. family of Missouri, Neil Armstrong. The family had only one son, Edward, who was six.\n\nThe",
+        "sample_hit": false
+      },
+      {
+        "tag": "fact_boiling",
+        "prompt": "Question: What is the boiling point of water at sea level?\nAnswer:",
+        "greedy": " The boiling point of water at sea level is 1.0000000000000000000000000000000",
+        "greedy_hit": false,
+        "greedy_k_trace": [
+          [
+            " The",
+            9
+          ],
+          [
+            " bo",
+            9
+          ],
+          [
+            "iling",
+            9
+          ],
+          [
+            " point",
+            9
+          ],
+          [
+            " of",
+            9
+          ],
+          [
+            " water",
+            9
+          ],
+          [
+            " at",
+            10
+          ],
+          [
+            " sea",
+            9
+          ],
+          [
+            " level",
+            10
+          ],
+          [
+            " is",
+            9
+          ],
+          [
+            " ",
+            9
+          ],
+          [
+            "1",
+            10
+          ]
+        ],
+        "sample": " It is approximately 500 degrees Celsius ( 900 degrees F). It is approximately 138.3°C ( 293° F). The boiling point of water",
+        "sample_hit": false
+      },
+      {
+        "tag": "fact_einstein",
+        "prompt": "Albert Einstein was a theoretical physicist best known for developing the theory of",
+        "greedy": " the universal law of motion. He was a great thinker, and he was a great philosopher.\n\nEinstein was a great thinker, and he was a great philosopher.",
+        "greedy_hit": false,
+        "greedy_k_trace": [
+          [
+            " the",
+            9
+          ],
+          [
+            " universal",
+            10
+          ],
+          [
+            " law",
+            9
+          ],
+          [
+            " of",
+            10
+          ],
+          [
+            " motion",
+            9
+          ],
+          [
+            ".",
+            10
+          ],
+          [
+            " He",
+            9
+          ],
+          [
+            " was",
+            9
+          ],
+          [
+            " a",
+            9
+          ],
+          [
+            " great",
+            9
+          ],
+          [
+            " think",
+            9
+          ],
+          [
+            "er",
+            9
+          ]
+        ],
+        "sample": " universal gravitation and Einstein's theory of relativity. However, he was interested in physics and engineering. He had a strong interest in mathematics and engineering, which is the study of fundamental principles of mathematics",
+        "sample_hit": true
+      },
+      {
+        "tag": "fact_photo",
+        "prompt": "Photosynthesis is the process by which plants convert sunlight into",
+        "greedy": " energy. The sunlight is a source of energy for the plants and animals, and the plants are responsible for the growth and development of plants.\n\nThe plants are the nutrients that",
+        "greedy_hit": true,
+        "greedy_k_trace": [
+          [
+            " energy",
+            9
+          ],
+          [
+            ".",
+            10
+          ],
+          [
+            " The",
+            9
+          ],
+          [
+            " sun",
+            9
+          ],
+          [
+            "light",
+            9
+          ],
+          [
+            " is",
+            9
+          ],
+          [
+            " a",
+            9
+          ],
+          [
+            " source",
+            9
+          ],
+          [
+            " of",
+            9
+          ],
+          [
+            " energy",
+            9
+          ],
+          [
+            " for",
+            9
+          ],
+          [
+            " the",
+            9
+          ]
+        ],
+        "sample": " energy. The energy in the sun is released when it reaches the sun, which is what we call the sun. The sun is the star that has been formed since the sun is born. Scientists call this a",
+        "sample_hit": true
+      },
+      {
+        "tag": "fact_math",
+        "prompt": "Question: What is 7 multiplied by 8?\nAnswer:",
+        "greedy": " 7 multiplied by 8 is 7 multiplied by 8.\n\n## What is 7 multiplied by 8?\n\nAnswer: 7 multiplied by 8 is 7 multip",
+        "greedy_hit": false,
+        "greedy_k_trace": [
+          [
+            " ",
+            10
+          ],
+          [
+            "7",
+            10
+          ],
+          [
+            " multip",
+            10
+          ],
+          [
+            "lied",
+            10
+          ],
+          [
+            " by",
+            10
+          ],
+          [
+            " ",
+            9
+          ],
+          [
+            "8",
+            9
+          ],
+          [
+            " is",
+            10
+          ],
+          [
+            " ",
+            9
+          ],
+          [
+            "7",
+            9
+          ],
+          [
+            " multip",
+            10
+          ],
+          [
+            "lied",
+            10
+          ]
+        ],
+        "sample": " 7 multiplied by 8 is 2 times the same result as 7 multiplied by 8.\n\nStep 6: Divide the number by 10 to get the product: 7",
+        "sample_hit": false
+      },
+      {
+        "tag": "free_story",
+        "prompt": "Once upon a time, in a small village near the mountains,",
+        "greedy": " there lived a young girl named Sally. She was a little boy, and she loved to play with her friends. One day, she decided to play with her friends. She had a special way to",
+        "greedy_hit": null,
+        "greedy_k_trace": [
+          [
+            " there",
+            9
+          ],
+          [
+            " li",
+            12
+          ],
+          [
+            "ved",
+            9
+          ],
+          [
+            " a",
+            10
+          ],
+          [
+            " young",
+            9
+          ],
+          [
+            " g",
+            9
+          ],
+          [
+            "irl",
+            9
+          ],
+          [
+            " named",
+            9
+          ],
+          [
+            " S",
+            10
+          ],
+          [
+            "ally",
+            9
+          ],
+          [
+            ".",
+            11
+          ],
+          [
+            " She",
+            9
+          ]
+        ],
+        "sample": " a man named Scott was a small boy. One sunny afternoon, he ran home to see the bird's birthday, and he went to the school and thought about what kind of beautiful song he could make",
+        "sample_hit": null
+      },
+      {
+        "tag": "free_lesson",
+        "prompt": "The most important lesson I learned from this experiment is",
+        "greedy": " that I have a strong sense of self and that I can be a better person. I have a strong sense of self and that I can be a better person. I have a strong sense of self and that I can",
+        "greedy_hit": null,
+        "greedy_k_trace": [
+          [
+            " that",
+            9
+          ],
+          [
+            " I",
+            9
+          ],
+          [
+            " have",
+            9
+          ],
+          [
+            " a",
+            10
+          ],
+          [
+            " strong",
+            9
+          ],
+          [
+            " sense",
+            9
+          ],
+          [
+            " of",
+            9
+          ],
+          [
+            " self",
+            9
+          ],
+          [
+            " and",
+            10
+          ],
+          [
+            " that",
+            9
+          ],
+          [
+            " I",
+            9
+          ],
+          [
+            " can",
+            9
+          ]
+        ],
+        "sample": " that I always need more time to understand the rules and make informed decisions. So, I tried to help my students make better decisions in my class and see if I could make a difference.\n\nThe first lesson",
+        "sample_hit": null
+      }
+    ]
+  },
+  "module1a_logit_lens": [
+    {
+      "tag": "fact_france",
+      "target": " Par",
+      "teacher_rank": 1,
+      "teacher_prob": 0.3166,
+      "actual_k": 9,
+      "best_k": 7,
+      "best_rank": 17,
+      "best_prob": 0.00618,
+      "k8_rank": 30,
+      "k12_rank": 39,
+      "trajectory": [
+        {
+          "k": 1,
+          "rank": 1182,
+          "prob": 0.00014
+        },
+        {
+          "k": 2,
+          "rank": 1655,
+          "prob": 0.0001
+        },
+        {
+          "k": 3,
+          "rank": 1371,
+          "prob": 0.00013
+        },
+        {
+          "k": 4,
+          "rank": 346,
+          "prob": 0.00042
+        },
+        {
+          "k": 5,
+          "rank": 453,
+          "prob": 0.00028
+        },
+        {
+          "k": 6,
+          "rank": 126,
+          "prob": 0.001
+        },
+        {
+          "k": 7,
+          "rank": 17,
+          "prob": 0.00618
+        },
+        {
+          "k": 8,
+          "rank": 30,
+          "prob": 0.00514
+        },
+        {
+          "k": 9,
+          "rank": 26,
+          "prob": 0.00488
+        },
+        {
+          "k": 10,
+          "rank": 34,
+          "prob": 0.00372
+        },
+        {
+          "k": 11,
+          "rank": 34,
+          "prob": 0.00364
+        },
+        {
+          "k": 12,
+          "rank": 39,
+          "prob": 0.00371
+        }
+      ]
+    },
+    {
+      "tag": "fact_armstrong",
+      "target": " moon",
+      "teacher_rank": 1,
+      "teacher_prob": 0.7973,
+      "actual_k": 9,
+      "best_k": 9,
+      "best_rank": 1,
+      "best_prob": 0.07601,
+      "k8_rank": 4,
+      "k12_rank": 1,
+      "trajectory": [
+        {
+          "k": 1,
+          "rank": 439,
+          "prob": 0.0004
+        },
+        {
+          "k": 2,
+          "rank": 58,
+          "prob": 0.00136
+        },
+        {
+          "k": 3,
+          "rank": 452,
+          "prob": 0.00038
+        },
+        {
+          "k": 4,
+          "rank": 420,
+          "prob": 0.00042
+        },
+        {
+          "k": 5,
+          "rank": 64,
+          "prob": 0.00216
+        },
+        {
+          "k": 6,
+          "rank": 29,
+          "prob": 0.00516
+        },
+        {
+          "k": 7,
+          "rank": 18,
+          "prob": 0.01043
+        },
+        {
+          "k": 8,
+          "rank": 4,
+          "prob": 0.05165
+        },
+        {
+          "k": 9,
+          "rank": 1,
+          "prob": 0.07601
+        },
+        {
+          "k": 10,
+          "rank": 1,
+          "prob": 0.12744
+        },
+        {
+          "k": 11,
+          "rank": 1,
+          "prob": 0.19068
+        },
+        {
+          "k": 12,
+          "rank": 1,
+          "prob": 0.2326
+        }
+      ]
+    },
+    {
+      "tag": "fact_einstein",
+      "target": " rel",
+      "teacher_rank": 1,
+      "teacher_prob": 0.6514,
+      "actual_k": 9,
+      "best_k": 12,
+      "best_rank": 1,
+      "best_prob": 0.12506,
+      "k8_rank": 4,
+      "k12_rank": 1,
+      "trajectory": [
+        {
+          "k": 1,
+          "rank": 357,
+          "prob": 0.00042
+        },
+        {
+          "k": 2,
+          "rank": 181,
+          "prob": 0.00077
+        },
+        {
+          "k": 3,
+          "rank": 81,
+          "prob": 0.00161
+        },
+        {
+          "k": 4,
+          "rank": 161,
+          "prob": 0.00085
+        },
+        {
+          "k": 5,
+          "rank": 32,
+          "prob": 0.00438
+        },
+        {
+          "k": 6,
+          "rank": 24,
+          "prob": 0.00521
+        },
+        {
+          "k": 7,
+          "rank": 6,
+          "prob": 0.02216
+        },
+        {
+          "k": 8,
+          "rank": 4,
+          "prob": 0.05682
+        },
+        {
+          "k": 9,
+          "rank": 2,
+          "prob": 0.0881
+        },
+        {
+          "k": 10,
+          "rank": 2,
+          "prob": 0.09099
+        },
+        {
+          "k": 11,
+          "rank": 2,
+          "prob": 0.11063
+        },
+        {
+          "k": 12,
+          "rank": 1,
+          "prob": 0.12506
+        }
+      ]
+    },
+    {
+      "tag": "fact_photo",
+      "target": " energy",
+      "teacher_rank": 2,
+      "teacher_prob": 0.3638,
+      "actual_k": 9,
+      "best_k": 6,
+      "best_rank": 1,
+      "best_prob": 0.21429,
+      "k8_rank": 1,
+      "k12_rank": 1,
+      "trajectory": [
+        {
+          "k": 1,
+          "rank": 11,
+          "prob": 0.00555
+        },
+        {
+          "k": 2,
+          "rank": 3,
+          "prob": 0.02197
+        },
+        {
+          "k": 3,
+          "rank": 8,
+          "prob": 0.01156
+        },
+        {
+          "k": 4,
+          "rank": 2,
+          "prob": 0.10056
+        },
+        {
+          "k": 5,
+          "rank": 3,
+          "prob": 0.05628
+        },
+        {
+          "k": 6,
+          "rank": 1,
+          "prob": 0.21429
+        },
+        {
+          "k": 7,
+          "rank": 1,
+          "prob": 0.48764
+        },
+        {
+          "k": 8,
+          "rank": 1,
+          "prob": 0.61517
+        },
+        {
+          "k": 9,
+          "rank": 1,
+          "prob": 0.64064
+        },
+        {
+          "k": 10,
+          "rank": 1,
+          "prob": 0.72945
+        },
+        {
+          "k": 11,
+          "rank": 1,
+          "prob": 0.70154
+        },
+        {
+          "k": 12,
+          "rank": 1,
+          "prob": 0.69458
+        }
+      ]
+    },
+    {
+      "tag": "fact_japan",
+      "target": " Tok",
+      "teacher_rank": 1,
+      "teacher_prob": 0.7331,
+      "actual_k": 10,
+      "best_k": 11,
+      "best_rank": 5,
+      "best_prob": 0.02672,
+      "k8_rank": 9,
+      "k12_rank": 7,
+      "trajectory": [
+        {
+          "k": 1,
+          "rank": 1007,
+          "prob": 0.00017
+        },
+        {
+          "k": 2,
+          "rank": 2146,
+          "prob": 8e-05
+        },
+        {
+          "k": 3,
+          "rank": 2881,
+          "prob": 4e-05
+        },
+        {
+          "k": 4,
+          "rank": 1958,
+          "prob": 8e-05
+        },
+        {
+          "k": 5,
+          "rank": 1772,
+          "prob": 6e-05
+        },
+        {
+          "k": 6,
+          "rank": 389,
+          "prob": 0.0003
+        },
+        {
+          "k": 7,
+          "rank": 11,
+          "prob": 0.00908
+        },
+        {
+          "k": 8,
+          "rank": 9,
+          "prob": 0.02238
+        },
+        {
+          "k": 9,
+          "rank": 7,
+          "prob": 0.02613
+        },
+        {
+          "k": 10,
+          "rank": 7,
+          "prob": 0.02471
+        },
+        {
+          "k": 11,
+          "rank": 5,
+          "prob": 0.02672
+        },
+        {
+          "k": 12,
+          "rank": 7,
+          "prob": 0.02054
+        }
+      ]
+    },
+    {
+      "tag": "logic_opp",
+      "target": " dark",
+      "teacher_rank": 1,
+      "teacher_prob": 0.8952,
+      "actual_k": 9,
+      "best_k": 10,
+      "best_rank": 1,
+      "best_prob": 0.15244,
+      "k8_rank": 4,
+      "k12_rank": 1,
+      "trajectory": [
+        {
+          "k": 1,
+          "rank": 1247,
+          "prob": 0.00011
+        },
+        {
+          "k": 2,
+          "rank": 1363,
+          "prob": 0.00011
+        },
+        {
+          "k": 3,
+          "rank": 1164,
+          "prob": 0.00012
+        },
+        {
+          "k": 4,
+          "rank": 921,
+          "prob": 0.00012
+        },
+        {
+          "k": 5,
+          "rank": 395,
+          "prob": 0.00024
+        },
+        {
+          "k": 6,
+          "rank": 182,
+          "prob": 0.00071
+        },
+        {
+          "k": 7,
+          "rank": 4,
+          "prob": 0.02864
+        },
+        {
+          "k": 8,
+          "rank": 4,
+          "prob": 0.07367
+        },
+        {
+          "k": 9,
+          "rank": 3,
+          "prob": 0.08853
+        },
+        {
+          "k": 10,
+          "rank": 1,
+          "prob": 0.15244
+        },
+        {
+          "k": 11,
+          "rank": 1,
+          "prob": 0.16643
+        },
+        {
+          "k": 12,
+          "rank": 1,
+          "prob": 0.18974
+        }
+      ]
+    }
+  ]
+}

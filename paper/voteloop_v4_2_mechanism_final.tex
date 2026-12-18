@@ -1,0 +1,382 @@
+% !TEX program = xelatex
+\documentclass[UTF8,a4paper,11pt,fontset=windows]{ctexart}
+
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{makecell}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{hyperref}
+
+\graphicspath{{./}}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!50!black,
+  citecolor=blue!50!black,
+  urlcolor=blue!50!black,
+  pdftitle={VoteLoop-MoE v4.2 的机制诊断：停止行为、投票效应与深度分配},
+  pdfauthor={VoteLoop Project}
+}
+
+\linespread{1.22}
+\setlength{\parindent}{2em}
+\setlength{\emergencystretch}{2em}
+\renewcommand{\thetable}{\Alph{table}}
+\captionsetup{font=small,labelsep=quad}
+\setlist[itemize]{leftmargin=2em,itemsep=2pt,topsep=3pt}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+
+\title{VoteLoop-MoE v4.2 的机制诊断：\\[2pt]停止行为、投票效应与深度分配}
+\author{VoteLoop Project}
+\date{2026年12月}
+
+\begin{document}
+\pagestyle{plain}
+\maketitle
+
+\begin{abstract}
+VoteLoop-MoE v4.2 希望用双池专家共享缓解原 MoE 中间层的功能冗余，并用动态停止让简单题少走、困难题多走。本文只研究这两个预想是否真的发生，不把 v4.2 与 E1/E2 或其他压缩架构做胜负比较。我们在 v4.2 的 logit-only 协议（45M tokens，约 208M 可训练参数，8 个 Stage-2 KV 层）上使用三个训练种子，比较动态 K、固定 K、推理时关闭投票（no-voting）和实际 K 与教师熵的关系。三 seed 的 WikiText PPL 为 19.13±0.28，但深度的种子间差异很大：\code{hiK>=10} 从 7.5\% 到 38.6\%。完整停止分布显示，K$<$9 的停止概率接近零，K=9/10 处出现主要停止，因此实际 K 集中在 9--10。推理时关闭投票使 WikiText CE 上升约 0.04；即使固定 K=9，关闭投票仍造成约 0.034--0.042 CE 的上升，说明质量下降不只是多走了几轮。动态 K 相对固定 K=9 的成对 CE 差仅在 $-0.0007$ 到 $-0.0051$ 之间，WikiText 的三个区间均包含 0，且动态 meanK 高于 9；本文因此不宣称动态深度带来质量--计算收益。用实际 chosen K 重新计算后，K 与教师熵的关系在三个种子上不一致；教师 CE、学生 CE 的分桶尚未完成，因此本文不宣称模型实现了按难度分配。最后，本文把成本 benchmark 明确定位为当前实现的运行审计，而不是架构速度结论。这些结果将本文定位为 v4.2 的机制诊断研究：它们揭示了当前停止分布、推理时投票敏感性及动态深度的证据边界，但不足以识别早停未展开的训练成因，也不足以证明动态深度节省计算。
+\end{abstract}
+
+\section{引言}
+
+混合专家（Mixture-of-Experts, MoE）模型通过 top-$k$ 路由把每个 token 送到少量专家，在扩大总参数量的同时控制单 token 的激活计算\cite{shazeer2017,fedus2022}。这一结构已在开放模型中得到广泛使用\cite{muennighoff2024,granite2024}。但对于端侧部署，按层存储的专家权重、层间重复和 KV 缓存的成本仍然存在。一个自然的压缩想法是把中间层中功能相近的专家合并到跨层共享池，再用多个循环站点决定每个 token 实际走多深。v4.2 的双池结构正是这一思路的实例：它保留首尾锚点层，在中间建立浅中层与深层两个专家池，并在 8 个 Stage-2 站点之间循环。
+
+v4.2 设计时想要解决两个问题。第一，原 MoE 中间层存在功能冗余和重复：如果不同层的专家功能高度相似，单独存储它们会浪费参数。第二，原模型对简单题和困难题往往走相同深度：希望模型能根据 token 状态，让简单题少走几轮、困难题多走几轮。为了在压缩后保留质量，v4.2 还使用专家投票（expert voting）生成路由与停止信号。需要强调的是，这些是设计预想，不是本文的结论。
+
+一个压缩架构不能只报告“想法是否实现”。在本文协议下，至少要回答四个问题：
+\begin{itemize}
+  \item \textbf{RQ1}：v4.2 的停止器是否根据 token 状态区分退出时机？
+  \item \textbf{RQ2}：投票对 v4.2 的质量和停止决策有什么影响？
+  \item \textbf{RQ3}：与固定 K 相比，动态策略是否带来质量--计算收益？
+  \item \textbf{RQ4}：停止概率与停止偏置呈现什么模式，它们和 K 集中在 9--10 如何对应？
+\end{itemize}
+
+本文是实证诊断，不是新方法的胜负比较。我们只使用 v4.2 的 logit-only 训练设置、seed 42/43/44，不补 E1/E2 bridge，不做 full fine-tune，也不声称 VoteLoop 优于其他架构。贡献有四点。第一，报告三个 seed 的 PPL、meanK、K 分布和停止概率，并明确种子间差异。第二，补 no-voting 的深度指标和固定 K=9 对照，说明投票的影响不完全是 K 变化。第三，给出动态 K 对固定 K=8/9 的逐 seed、逐域对照及成对 CE 区间，同时明确区间只描述固定 checkpoint 下的序列抽样。第四，澄清“K 集中在 9--10”是观察结果，缺少 budget-loss 对照和训练过程证据，因此不把“没有早停激励”写成已证实原因。
+
+\section{相关工作}
+
+稀疏门控 MoE 用 top-$k$ 路由在扩大总参数的同时控制激活计算\cite{shazeer2017,fedus2022}；近年的开放模型进一步把它扩展到多规模训练\cite{muennighoff2024}。围绕 MoE 的压缩工作大致有三类：第一类是层间剪枝或丢层，利用端层与带大激活层之外的结构冗余；第二类是层内专家合并\cite{li2023}；第三类是权重共享或循环复用，把不同深度的计算绑定到少量共享模块。Universal Transformer 等工作研究了跨层共享的循环深度\cite{dehghani2019}，而 v4.2 同时共享注意力站点和跨层专家池，并在池之间循环。
+
+动态深度和早停提供了另一条降低平均计算的路线。Depth-Adaptive Transformer 允许不同 token 在不同层退出\cite{elbayad2020}，Mixture-of-Depths 把动态计算分配形式化为容量约束\cite{raposo2024}。这些方法与顺序循环结构的区别是：v4.2 的退出条件只能在站点顺序中选择一个前缀，且停止阈值作用在累积停止概率上。本文的 K 扫描、固定 K 对照和停止概率诊断，正是为了检验这种结构在本配置下会把有效深度锁在何处。
+
+Massive Activations 等工作提示端层与少数大激活维度对压缩敏感\cite{sun2024}，这也是 v4.2 保留首尾锚点层、而不是让所有层都参与池化的背景之一。需要说明，本文不把 v4.2 与这类外部工作做直接比较；相关工作的作用是对研究问题和评测口径提供约束。
+
+\section{架构、训练协议与统计口径}
+
+\subsection{v4.2 的双池与停止器}
+
+v4.2 保持首尾锚点层，在中间构造 shallow-mid 与 deep 两个专家池，并在 8 个 Stage-2 注意力站点之间循环。把 \code{station_layers} 的长度记为站点数。\code{stage2_end=24} 时，站点层为
+\[
+L=\{6,8,10,12,14,16,18,20\},
+\]
+其中 $L$ 是 0-indexed 的 Granite 层号。$K=4$ 表示经过前 4 个站点，$K=8$ 表示经过全部站点，$K=9$--$12$ 表示在 L20/Pool B 上继续深层复核；$K_{\max}=12$。本稿不把 $K<8$ 当作已经解决的设置。
+
+每个站点里，专家产生 rank-32 的投票向量；投票先做 peer-to-peer vote logit 与 self-loop penalty，再由 authority 加权得到 done score，最后经 soft-min 聚合为停止概率。v4.2 的停止是逐 token 的：同一 batch 内不同 token 可以在不同站点退出。
+
+\subsection{条件停止概率与边际停止概率}
+
+为了避免把不同统计量混在一起，本文明确以下定义。对第 $t$ 个循环步（$t=1,\dots,12$，对应 $K=t$），令 $p_t$ 为完整 12 步前向中计算出的条件停止概率（hazard）；令 $S_t$ 为走完第 $t$ 步后仍未停止的生存概率，$S_0=1$。则
+\[
+q_t = S_{t-1} p_t,\qquad
+S_t = S_{t-1}(1-p_t).
+\]
+这里 $q_t$ 是“恰在第 $t$ 步停止”的边际概率。实际 chosen K 是首个使
+\[
+\sum_{j=1}^{t} q_j \ge 0.5
+\]
+成立的 $t$。停止阈值 0.5 作用在\textbf{累积} $q$ 上，而不是单步 $p_t$ 上。训练日志中的 \code{meanK} 是停止分布的期望 K；验证中的 \code{dynK} 是实际 chosen K，两者不可混用。实现中的 \code{step_stop_bias} 数组下标为 $0,\dots,11$，对应这里的 $t=1,\dots,12$（即 $K=1,\dots,12$），不是 8 个站点的编号。
+
+\subsection{logit-only 训练设置}
+
+本文主协议是 v4.2 logit-only（下称 logit-only 设置）：
+\begin{itemize}
+  \item 训练 45M tokens：Phase1 5M 对齐，Phase2 40M；
+  \item 只保留 logit 蒸馏 KL 与 CE；hidden loss、budget loss、aux、deep rollout 均为 0；
+  \item 总参数约 709M，可训练参数约 208M；
+  \item Stage-2 KV 层数 8，\code{k_max=12}；
+  \item 训练 seed 为 42/43/44；
+  \item 验证使用固定的 64 个 513-token 窗口（每域 32,768 个 target token），每 150 step 评测一次。
+\end{itemize}
+本文不使用 hidden alignment、预算惩罚或 Stage-B/C 的额外目标来做因果解释；这也是为什么“动态深度没有更早停止”只能作为观察，而不能归因于某个训练目标。
+
+\section{实验设计}
+
+\subsection{三个种子与评测单位}
+
+主表使用最终 report 的 dynamic 评测；对照表使用同一 checkpoint、同一数据、同一配置的\textbf{一次成对运行}，同时包含 dynamic、固定 K=8/9 和固定 K=9 下的 no-voting。由于 custom bf16/SDPA MoE 不是 bitwise 可复现的，同一配置重复运行的绝对 PPL 可相差约 0.01--0.05；成对 CE 差均在同一个运行内计算。本文第 \ref{sec:results} 节会再次说明来源。
+
+\subsection{no-voting 与固定 K 对照}
+
+no-voting 消融在推理时关闭投票信号，权重不变。为了判断 CE 上升是否只是“token 多走了几轮”，我们同时报告关闭投票后的 meanK、hiK 和固定 K=9 下的 no-voting 对照。后者固定停止路径，因此可以把“停止路径变化”和“投票信号本身”部分分开；但本文不进一步把效应分解为路由、注意力或停止头的独立贡献。
+
+\subsection{统计口径与边界}
+
+K 分布、meanK、KStd、\code{hiK>=10} 来自最终 dynamic report；实际 K 与教师熵的相关性来自完整 12 步停止分布重构的 chosen K，并做序列 cluster bootstrap。区间只描述固定 checkpoint 下的序列抽样不确定性，不包含训练 seed 的不确定性；这些区间是探索性分析，未做多重比较校正，也不据此宣称跨 seed 的显著收益。教师熵只是难度的代理；教师 CE 与逐序列分桶留作后续补充。
+
+\subsection{不做的实验}
+
+本文不做预算约束、K 采样或 depth dropout 训练，也不做 full fine-tune。因此本文不主张解决 $K<8$，不主张动态深度已被预算控制，也不做 E1/E2 或 v4.3 的比较。成本部分只报告当前实现的运行审计，而不是架构速度优劣。
+
+\subsection{复现信息与实现细节}
+
+\textbf{模型与 tokenizer。} 使用 \code{ibm-granite/granite-3.1-1b-a400m-base}，HF snapshot 为\newline
+\noindent\code{408b6e90baab8cf24f4aa9f8e19703ffa0a53b29}；tokenizer 与模型同源。运行环境为 Python 3.12.3、PyTorch 2.8.0+cu128、CUDA 12.8、Transformers 4.52.4、Tokenizers 0.21.4、Datasets 3.6.0、NumPy 2.3.2，GPU 为 RTX 4090D。
+
+\textbf{数据。} 训练文件 \code{train_chunks_45m.npy} 的形状为 $88767\times513$，即 45,448,704 个 target token；它由 v3 的 30M token 基座与额外约 15.5M FineMath-4plus token 拼接后、按 seed 42 打乱。近似混合为 50\% FineMath-4plus、33\% Cosmopedia-v2、17\% WikiText-103。验证文件为每域 64 个 513-token 窗口（每域 32,768 个 target token）。具体切分固定为：Cosmopedia-v2 的训练分片为 train-00000-of-00104、验证分片为 train-00002-of-00104；FineMath-4plus 的训练分片为 train-00000-of-00064、验证分片为 train-00003-of-00064；额外 15.5M FineMath token 从 shard 索引 $\max(2,\lfloor 64/3\rfloor)$ 之后读取，避免与训练/验证分片重叠；WikiText-103 验证使用官方 validation split。
+
+\textbf{数据版本。}
+\begin{itemize}
+  \item \textbf{Cosmopedia-v2}：\code{HuggingFaceTB/smollm-corpus}，config \code{cosmopedia-v2}，revision\\ \code{3ba9d605774198c5868892d7a8deda78031a781f}。
+  \item \textbf{FineMath-4plus}：\code{HuggingFaceTB/finemath}，config \code{finemath-4plus}，revision\\ \code{e92b25a616738fe95dc186b64dfb19f9c8525594}。
+  \item \textbf{WikiText-103}：\code{Salesforce/wikitext}，config \code{wikitext-103-v1}，revision\\ \code{b08601e04326c79dfdd32d625aee71d232d685c3}。
+\end{itemize}
+本地首个训练分片的 SHA256 已与对应 Hugging Face LFS 哈希核对；派生数组的 SHA256 见 \code{dataset_manifest.json}。
+
+{\small
+\textbf{代码与配置。} 训练与评测脚本位于 \code{scripts/revision_v3_2/}：\code{train_logitonly_v4_2.py}（训练）、\code{analyze_v42_mechanism.py}（停止概率）、\code{paired_dynamic_fixed.py} 和 \code{no_vote_fixed_control.py}（固定 K/投票对照）；\newline
+数据与模型脚本为 \code{prepare_data_v4_2.py} 和 \code{model_v4_2_dualpool.py}。主训练使用 \code{--seed 42|43|44} 与 \code{--logit_only}。代码、结果和论文源文件已公开于 \url{https://github.com/Goulixiaoji/VoteLoop}（tag \code{v4.2-mechanism}）；本文所列超参来自对应脚本的默认配置。\code{dataset_manifest.json} 记录了数据 revision、派生数组 SHA256 和代码发布信息。
+\par}
+
+\textbf{停止概率实现。} \code{analyze_v42_mechanism.py} 以 \code{return_all_steps=True} 运行完整的 12 步前向，读取每步的 \code{p_stop}，按第 3.2 节定义构造 $q_t$ 并重建 chosen K；动态评测本身使用累积 $q$ 的 0.5 阈值。最终主表与 K 分布来自 report 的 dynamic 评测；相关性分析使用完整停止分布重构的 chosen K，两者的 meanK 差小于 0.01。K 分布、停止概率和相关性均固定在同一组验证窗口上。
+
+\section{结果}
+\label{sec:results}
+
+\subsection{三个种子的主结果}
+
+三个 seed 的 PPL 和深度指标见表 \ref{tab:main}。WikiText PPL 为 19.130±0.276，但 \code{hiK>=10} 的均值是 25.9\%±16.4\%，范围从 7.5\% 到 38.6\%。这意味着单 seed 的深度分布不能当作稳定的架构性质，三 seed 也不足以给出强的跨 seed 结论。
+
+\begin{table}[htbp]
+\centering\small
+\setlength{\tabcolsep}{4.5pt}
+\caption{v4.2 logit-only 的三 seed 主结果。meanK、KStd、hiK 来自最终 dynamic 评测。}
+\label{tab:main}
+\begin{tabular}{lrrrrrr}
+\toprule
+seed & Cosmo PPL & Math PPL & WikiText PPL & meanK & KStd & hiK$\ge$10 \\
+\midrule
+42 & 11.994 & 10.304 & 19.260 & 9.448 & 0.630 & 38.6\% \\
+43 & 11.568 & 10.144 & 18.813 & 9.349 & 0.560 & 31.8\% \\
+44 & 11.842 & 10.324 & 19.316 & 9.068 & 0.340 & 7.5\% \\
+\midrule
+mean$\pm$std & 11.801$\pm$0.216 & 10.257$\pm$0.099 & 19.130$\pm$0.276 & 9.287$\pm$0.197 & 0.510$\pm$0.151 & 25.9\%$\pm$16.4\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{K 分布与停止概率}
+
+表 \ref{tab:kdist} 给出三个 seed、三个域的完整 K 分布（$K\le 7$ 在所有行都是 0；表中只列 $K=8$--$12$ 的百分比）。图 \ref{fig:kdist} 以同一数据展示 seed 42/43/44 的差异，其中 seed44 用较粗的线标出。所有 seed 的分布都集中在 8--10，但集中程度差异很大：seed42/43 有大量 $K=10$，seed44 有超过 89\% 的 token 停在 $K=9$。
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{fig_kdist.pdf}
+\caption{三个 seed、三个域的 K 分布（最终 dynamic report；横轴只显示 8--12，K$\le$7 均为 0）。seed44 用较粗的线标出，以显示其与另外两个 seed 的差异。}
+\label{fig:kdist}
+\end{figure}
+
+\begin{table}[htbp]
+\centering\small
+\caption{三个 seed、三个域的 K 分布（百分比；$K\le 7$ 均为 0）。每行共 32,768 个 token。}
+\label{tab:kdist}
+\begin{tabular}{llrrrrr}
+\toprule
+seed & domain & K=8 & K=9 & K=10 & K=11 & K=12 \\
+\midrule
+42 & cosmo & 0.1 & 67.4 & 29.0 & 2.8 & 0.8 \\
+42 & finemath & 0.2 & 50.4 & 45.5 & 3.3 & 0.6 \\
+42 & wikitext & 0.1 & 61.3 & 33.5 & 4.1 & 1.1 \\
+43 & cosmo & 0.2 & 69.0 & 28.4 & 1.8 & 0.5 \\
+43 & finemath & 0.4 & 64.0 & 32.8 & 2.3 & 0.4 \\
+43 & wikitext & 0.3 & 67.9 & 28.9 & 2.3 & 0.6 \\
+44 & cosmo & 1.1 & 92.6 & 5.5 & 0.3 & 0.4 \\
+44 & finemath & 1.0 & 88.8 & 9.6 & 0.2 & 0.3 \\
+44 & wikitext & 1.5 & 91.0 & 6.9 & 0.3 & 0.3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+表 \ref{tab:stopprob} 给出 WikiText 上完整停止分布中的条件停止概率 $p_t$；图 \ref{fig:stopprob} 同时展示三个 seed、三个域的完整曲线。$K=8$ 的 $p_t$ 只有 0.003--0.025，到 $K=9$ 突然上升到 0.595--0.894，$K=10$ 为 0.912--0.973。对应的 \code{step_stop_bias} 在前 7 步约为 $-1.0$，在 $K=8$--10 变为约 $-0.6,-0.3,-0.2$，$K=12$ 又回到约 $-0.6$。这与实际 K 集中在 9--10 一致。
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{fig_stopprob.pdf}
+\caption{三个 seed、三个域的条件停止概率 $p_t$（完整 12 步前向；横轴 K 对应第 K 步，纵轴为 $p_t$，不是累积停止概率）。seed44 用较粗的线标出。}
+\label{fig:stopprob}
+\end{figure}
+
+\begin{table}[htbp]
+\centering\small
+\caption{WikiText 条件停止概率 $p_t$ 的均值（完整 12 步前向；非累积停止概率，也不是单步阈值后的停止率）。}
+\label{tab:stopprob}
+\begin{tabular}{lrrrr}
+\toprule
+seed & K=8 & K=9 & K=10 & K=11 \\
+\midrule
+42 & 0.003 & 0.595 & 0.912 & 0.970 \\
+43 & 0.009 & 0.658 & 0.935 & 0.976 \\
+44 & 0.025 & 0.894 & 0.973 & 0.980 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{解释边界。} 这些量说明：在给定停止规则下，模型在前 8 步几乎不停止，K=9--10 才出现主要停止；学习到的停止偏置与这一曲线一致。但本文没有 budget-loss 对照、没有训练过程的干预数据，因此不能把“没有显式激励早停”当作已识别的训练成因，也不能把“K 集中在 9--10”解释成模型主动识别了题目难度。
+
+\subsection{推理时 no-voting 的效应}
+
+表 \ref{tab:novote} 比较同一 checkpoint 下 dynamic 与 no-voting。关闭投票后，meanK 从 9.448/9.349/9.068 上升到 9.667/9.562/9.246，且 \code{hiK>=10} 明显增加；WikiText CE 上升约 0.041--0.045。为了检查这个上升是否只是因为 token 多走了几轮，表 \ref{tab:novote-k9} 在固定 K=9 下重复 no-voting：CE 仍然上升约 0.034--0.042。因此，至少在本 checkpoint 上，投票信号的影响不能完全归因于停止路径变化。但这是\textbf{推理时}的消融，不是训练中投票机制的因果证明；也无法进一步分解为路由、停止头和注意力的独立贡献。
+
+\begin{table}[htbp]
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{推理时关闭投票（no-voting）。meanK、hiK 来自最终 dynamic 评测；WikiText PPL 为 dynamic 与 no-voting 的同一次评测。}
+\label{tab:novote}
+\begin{tabular}{lrrrrrr}
+\toprule
+seed & meanK dyn & meanK no-vote & hiK dyn & hiK no-vote & Wiki PPL dyn & Wiki PPL no-vote \\
+\midrule
+42 & 9.448 & 9.667 & 38.6\% & 56.3\% & 19.260 & 20.105 \\
+43 & 9.349 & 9.562 & 31.8\% & 50.2\% & 18.813 & 19.601 \\
+44 & 9.068 & 9.246 & 7.5\% & 24.4\% & 19.316 & 20.204 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering\small
+\caption{固定 K=9 的 no-voting 对照（WikiText）。成对 CE 差的正值表示关闭投票后变差；区间为序列 cluster bootstrap 95\% CI。}
+\label{tab:novote-k9}
+\begin{tabular}{lrrr}
+\toprule
+seed & vote K=9 PPL & no-vote K=9 PPL & no-vote $-$ vote CE \\
+\midrule
+42 & 19.282 & 20.056 & +0.0394 [0.0349, 0.0436] \\
+43 & 18.882 & 19.544 & +0.0344 [0.0305, 0.0384] \\
+44 & 19.331 & 20.154 & +0.0417 [0.0374, 0.0466] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{动态 K 与固定 K}
+
+表 \ref{tab:k8} 给出逐 seed、逐域的 dynamic 与固定 K=8 对照（表内为 PPL）。同一成对运行的逐项 CE 差（dynamic $-$ fixed K=8）范围为 $-0.015$ 到 $-0.052$；但动态 meanK 为 9.07--9.54，高于 K=8，因此这不是等同计算量的比较。固定 K=9 的 PPL 与表 \ref{tab:novote-k9} 使用同一次成对运行，便于跨表核对。
+
+\begin{table}[htbp]
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{同一 checkpoint 的 dynamic 与固定 K=8 对照（PPL）；Wiki K9 为固定 K=9 的参照。}
+\label{tab:k8}
+\begin{tabular}{lrrrr}
+\toprule
+seed & Cosmo dyn/K8 & Math dyn/K8 & Wiki dyn/K8 & Wiki K9 \\
+\midrule
+42 & 11.955 / 12.588 & 10.324 / 10.691 & 19.245 / 19.860 & 19.282 \\
+43 & 11.565 / 12.175 & 10.137 / 10.472 & 18.859 / 19.302 & 18.882 \\
+44 & 11.825 / 12.128 & 10.299 / 10.480 & 19.305 / 19.601 & 19.331 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+表 \ref{tab:dyn-k9} 给出 dynamic 与固定 K=9 的成对 CE 差。负值表示动态更低；区间只反映固定 checkpoint 下的序列抽样不确定性。可以看出：多数点估计为负；WikiText 的三个区间均包含 0，其他域/seed 有包含也有不包含，而且动态 meanK 高于 9。因此本文最多说“观察到很小的点估计差异”，不能称为质量--计算收益或跨 seed 稳定收益。
+
+\begin{table}[htbp]
+\centering\small
+\caption{dynamic 与固定 K=9 的成对 CE 差（dynamic $-$ fixed K=9）及 95\% 序列 cluster bootstrap CI。所有区间为探索性分析，未做多重比较校正。}
+\label{tab:dyn-k9}
+\begin{tabular}{llrr}
+\toprule
+seed & domain & $\Delta$CE & 95\% CI \\
+\midrule
+42 & Cosmo & $-0.00288$ & [$-$0.00457, $-$0.00109] \\
+42 & FineMath & $-0.00353$ & [$-$0.00547, $-$0.00158] \\
+42 & WikiText & $-0.00192$ & [$-$0.00406, $+$0.00035] \\
+43 & Cosmo & $-0.00509$ & [$-$0.00716, $-$0.00305] \\
+43 & FineMath & $-0.00398$ & [$-$0.00534, $-$0.00255] \\
+43 & WikiText & $-0.00120$ & [$-$0.00295, $+$0.00054] \\
+44 & Cosmo & $-0.00180$ & [$-$0.00372, $+$0.00026] \\
+44 & FineMath & $-0.00197$ & [$-$0.00340, $-$0.00054] \\
+44 & WikiText & $-0.00134$ & [$-$0.00284, $+$0.00020] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+此外，已有独立 benchmark 运行给出当前实现的成本审计（表 \ref{tab:cost}）。这不是三 seed 主评测，也不是架构速度比较；custom 模型没有可复用 KV cache，decode 使用 eager full-prefix recomputation。softmin 与 fixed K=8 的平均 K 不同，因此 softmin 时间更高不能直接解读为架构速度劣势。
+
+\begin{table}[htbp]
+\centering\small
+\caption{当前实现的独立运行成本审计（v4.2、bf16、RTX 4090D；非三 seed 主评测）。KV tensor 为实际 K/V 张量量，不是可复用缓存。}
+\label{tab:cost}
+\begin{tabular}{lrrr}
+\toprule
+模式 & prefill bs1/seq512 & decode TPOT bs1/prompt256 & KV tensor prompt256/1024 \\
+\midrule
+v4.2 fixed K=8 & 71.7 ms & 70.9 ms & 8.39 / 33.55 MB \\
+v4.2 softmin & 101.3 ms & 100.6 ms & 10.49 / 41.94 MB \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{实际 K 与教师熵}
+
+既有 report 的 \code{corr_k_ent} 使用 expected K；本文用完整停止分布重构的 actual chosen K 重新计算，并做序列 cluster bootstrap。表 \ref{tab:corr} 给出逐 seed、逐域的符号和数值：两个 seed 以负相关为主，seed44 的 WikiText 为弱正，因此不能写成“稳定的负相关”，更不能写成“越难越长”。这些区间只描述序列抽样，不包含训练 seed 的不确定性；教师熵只是难度的代理，教师 CE 和逐序列分桶仍待补充。
+
+\begin{table}[htbp]
+\centering\small
+\caption{实际 chosen K 与教师熵的相关性（每个 seed/domain 一个值）。95\% 序列 cluster CI 见配套 JSON；这里只列点估计。}
+\label{tab:corr}
+\begin{tabular}{lrrr}
+\toprule
+seed & Cosmo & FineMath & WikiText \\
+\midrule
+42 & $-0.121$ & $-0.016$ & $-0.114$ \\
+43 & $-0.109$ & $-0.096$ & $-0.080$ \\
+44 & $-0.007$ & $+0.002$ & $+0.040$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{讨论}
+
+\paragraph{RQ1：停止器是否区分退出时机。} 在给定停止规则下，v4.2 的停止概率和 chosen K 有 token 级差异，但实际停止深度集中在 K=9--10。前 8 步的停止概率接近零，学习到的 \code{step_stop_bias} 在 K=9--10 附近明显上移。这说明当前 checkpoint 的“退出时机”主要是停止头在深层才打开，而不是简单地实现了“简单题短、困难题长”。
+
+\paragraph{RQ2：投票的影响。} 推理时关闭投票使 WikiText CE 上升约 0.04，并使 meanK 和 hiK 上升。固定 K=9 的控制显示，关闭投票仍造成约 0.034--0.042 CE 的上升，因此该效应不只是停止路径变化。结论应限定为“当前已训练 checkpoint 对投票信号敏感”；不能据此说明训练过程中投票如何塑造路由，也不能把 CE 上升分解为路由、注意力或停止头的独立贡献。
+
+\paragraph{RQ3：动态 K 的收益。} 动态 K 明显好于固定 K=8，但动态 meanK 高于 8；相对固定 K=9，点估计差很小，WikiText 的三个区间均包含 0。当前结果不支持“动态深度带来显著质量--计算收益”。要得到真正的 Pareto 结论，需要等同 FLOPs/时延的对照，并报告跨 seed 的不确定性。
+
+\paragraph{RQ4：停止概率和停止偏置呈现什么模式。} 直接观察是：完整停止分布的前 8 步几乎不停止，K=9--10 的停止概率迅速上升，停止偏置与之一致。当前训练没有 budget loss，这可能是一个解释；但本实验没有 budget-loss 对照、没有训练过程干预，也没有独立的深度监督证据，因此不能把“没有显式激励早停”写成已证实原因。更准确的说法是：观察到的概率曲线与这一解释相符，但训练成因尚未识别。
+
+\paragraph{种子差异。} \code{hiK>=10} 在三个 seed 上为 38.6\%、31.8\%、7.5\%，说明停止行为对训练随机性很敏感。报告单 seed 的 K 分布或平均 K 会掩盖这一点。本文因此把三个 seed 的原始值、分布和均值都列出；但三 seed 仍不足以支持强跨 seed 结论。
+
+\section{局限}
+
+第一，本文只有三个训练 seed，方差估计有限。第二，本文只研究 v4.2 的 logit-only 训练设置；没有预算约束、K 采样或 depth dropout，因此不能回答 $K<8$ 是否可学、动态深度是否能被预算控制。第三，该训练设置没有 budget loss，K 集中在 9--10 的训练成因尚未识别。第四，教师熵只是难度代理；教师 CE、学生 CE 的逐序列分桶尚未完成，因此“是否按难度分配”仍是未充分回答的问题。第五，未实测 FLOPs，成本 audit 只覆盖当前实现，且不可用它声称架构速度优势。第六，本文不做 E1/E2 或 v4.3 比较；因此不能下“VoteLoop 相对其他架构更优”的结论。第七，interval 是固定 checkpoint 下的序列抽样区间，不含训练 seed 不确定性。第八，代码与结果已随 \url{https://github.com/Goulixiaoji/VoteLoop}（tag \code{v4.2-mechanism}）公开；最终 commit 以仓库记录为准。数据集 revision 已记录在正文和 manifest 中。
+
+\section{结论}
+
+本文对 VoteLoop-MoE v4.2 的机制做了范围明确的诊断。三个 seed 显示，模型主要停在 K=9--10；在完整停止分布中，前 8 步的停止概率接近零，K=9--10 才迅速上升；停止偏置与这一模式一致，但其训练成因尚未被识别。推理时关闭投票会使 CE 上升约 0.04，且固定 K=9 的对照表明这不仅是停止路径变化。动态 K 相对固定 K=9 只有很小且不确定的差异；当前没有证据证明动态深度节省了计算。实际 K 与教师熵的关系跨 seed 不一致。本文因此支持“v4.2 的停止器如何产生集中在深层的 K 分布、投票对当前 checkpoint 的影响、动态策略相对固定 K 的差异”这一诊断性叙事，而不支持外部架构优劣或效率收益的主张。
+
+\begin{thebibliography}{99}
+\bibitem{shazeer2017} Noam Shazeer, Azalia Mirhoseini, Krzysztof Maziarz, Andy Davis, Quoc Le, Geoffrey Hinton, and Jeff Dean. Outrageously Large Neural Networks: The Sparsely-Gated Mixture-of-Experts Layer. In \emph{ICLR}, 2017.
+\bibitem{fedus2022} William Fedus, Barret Zoph, and Noam Shazeer. Switch Transformers: Scaling to Trillion Parameter Models with Simple and Efficient Sparsity. \emph{Journal of Machine Learning Research}, 23(120):1--39, 2022.
+\bibitem{muennighoff2024} Niklas Muennighoff, Luca Soldaini, Dirk Groeneveld, Kyle Lo, and others. OLMoE: Open Mixture-of-Experts Language Models. arXiv:2409.02060, 2024.
+\bibitem{sun2024} Mingjie Sun, Xinlei Chen, J. Zico Kolter, and Zhuang Liu. Massive Activations in Large Language Models. arXiv:2402.17762, 2024.
+\bibitem{granite2024} IBM Granite Team. Granite 3.1 Language Models. Model card, 2024. \url{https://huggingface.co/ibm-granite/granite-3.1-1b-a400m-base}.
+\bibitem{dehghani2019} Mostafa Dehghani, Stephan Gouws, Oriol Vinyals, Jakob Uszkoreit, and Łukasz Kaiser. Universal Transformers. In \emph{ICLR}, 2019. arXiv:1807.03819.
+\bibitem{elbayad2020} Mohamed Elbayad, Jiatao Gu, Edouard Grave, and Michael Auli. Depth-Adaptive Transformer. In \emph{ICLR}, 2020. arXiv:1910.10073.
+\bibitem{raposo2024} David Raposo, Sam Ritter, Blake Richards, Timothy Lillicrap, Peter Conway Humphreys, and Adam Santoro. Mixture-of-Depths: Dynamically Allocating Compute in Transformer-Based Language Models. arXiv:2404.02258, 2024.
+\bibitem{li2023} Pingzhi Li, Zhenyu Zhang, Prateek Yadav, Yi-Lin Sung, Yu Cheng, Mohit Bansal, and Tianlong Chen. Merge, Then Compress: Demystify Efficient SMoE with Hints from Its Routing Policy. In \emph{ICLR}, 2024. arXiv:2310.01334.
+\end{thebibliography}
+
+\end{document}
+
+
+
+
+

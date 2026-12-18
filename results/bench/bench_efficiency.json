@@ -1,0 +1,557 @@
+{
+  "task": "Task 2 real-hardware prefill/decode/KV benchmark",
+  "environment": {
+    "gpu": "NVIDIA GeForce RTX 4090 D",
+    "torch": "2.8.0+cu128",
+    "cuda": "12.8",
+    "device_count": 1,
+    "dtype": "bfloat16"
+  },
+  "protocol": {
+    "prefill": {
+      "batch": [
+        1,
+        8
+      ],
+      "seq_len": [
+        512,
+        2048
+      ],
+      "warmup": 5,
+      "timed": 20
+    },
+    "decode": {
+      "batch": [
+        1,
+        8
+      ],
+      "prompt_len": [
+        256,
+        1024
+      ],
+      "gen_len": 128,
+      "teacher_warmup": 5,
+      "teacher_timed": 20,
+      "custom_warmup": 1,
+      "custom_timed": 1
+    },
+    "custom_cache_policy": "Eager full-prefix recomputation; custom stages do not implement HF past_key_values.",
+    "kv_custom_policy": "KVHook sums actual k_proj/v_proj tensor bytes from all attention calls; not a reusable cache.",
+    "time": "torch.cuda.synchronize around each timed call"
+  },
+  "models": {
+    "teacher": {
+      "weights_mb": 2669.3,
+      "cache_supported": true,
+      "prefill": {
+        "bs1_seq512": {
+          "batch_size": 1,
+          "seq_len": 512,
+          "latency_ms_mean": 49.715,
+          "latency_ms_std": 1.105,
+          "throughput_tok_s": 10298.7,
+          "peak_vram_mb": 2930.5,
+          "warmup": 5,
+          "timed": 20
+        },
+        "bs8_seq512": {
+          "batch_size": 8,
+          "seq_len": 512,
+          "latency_ms_mean": 73.697,
+          "latency_ms_std": 0.09,
+          "throughput_tok_s": 55579.1,
+          "peak_vram_mb": 3642.5,
+          "warmup": 5,
+          "timed": 20
+        },
+        "bs1_seq2048": {
+          "batch_size": 1,
+          "seq_len": 2048,
+          "latency_ms_mean": 52.601,
+          "latency_ms_std": 0.392,
+          "throughput_tok_s": 38934.9,
+          "peak_vram_mb": 3235.6,
+          "warmup": 5,
+          "timed": 20
+        },
+        "bs8_seq2048": {
+          "batch_size": 8,
+          "seq_len": 2048,
+          "latency_ms_mean": 288.578,
+          "latency_ms_std": 0.185,
+          "throughput_tok_s": 56774.9,
+          "peak_vram_mb": 6083.7,
+          "warmup": 5,
+          "timed": 20
+        }
+      },
+      "decode": {
+        "bs1_prompt256": {
+          "batch_size": 1,
+          "prompt_len": 256,
+          "gen_len": 128,
+          "decode_mode": "hf_kv_cache",
+          "cache_supported": true,
+          "warmup": 5,
+          "timed_repeats": 20,
+          "n_steps": 2560,
+          "prompt_prefill_ms_mean": 48.996,
+          "tpot_ms_mean": 36.251,
+          "tpot_ms_std": 0.468,
+          "decode_tok_s": 27.59,
+          "peak_vram_mb": 2892.2,
+          "kv_cache_prefill_mb_mean": 12.583,
+          "kv_cache_final_mb_mean": 18.874
+        },
+        "bs8_prompt256": {
+          "batch_size": 8,
+          "prompt_len": 256,
+          "gen_len": 128,
+          "decode_mode": "hf_kv_cache",
+          "cache_supported": true,
+          "warmup": 5,
+          "timed_repeats": 20,
+          "n_steps": 2560,
+          "prompt_prefill_ms_mean": 53.91,
+          "tpot_ms_mean": 41.75,
+          "tpot_ms_std": 0.824,
+          "decode_tok_s": 23.95,
+          "peak_vram_mb": 3336.3,
+          "kv_cache_prefill_mb_mean": 100.663,
+          "kv_cache_final_mb_mean": 150.995
+        },
+        "bs1_prompt1024": {
+          "batch_size": 1,
+          "prompt_len": 1024,
+          "gen_len": 128,
+          "decode_mode": "hf_kv_cache",
+          "cache_supported": true,
+          "warmup": 5,
+          "timed_repeats": 20,
+          "n_steps": 2560,
+          "prompt_prefill_ms_mean": 52.087,
+          "tpot_ms_mean": 36.208,
+          "tpot_ms_std": 0.781,
+          "decode_tok_s": 27.62,
+          "peak_vram_mb": 3082.5,
+          "kv_cache_prefill_mb_mean": 50.332,
+          "kv_cache_final_mb_mean": 56.623
+        },
+        "bs8_prompt1024": {
+          "batch_size": 8,
+          "prompt_len": 1024,
+          "gen_len": 128,
+          "decode_mode": "hf_kv_cache",
+          "cache_supported": true,
+          "warmup": 5,
+          "timed_repeats": 20,
+          "n_steps": 2560,
+          "prompt_prefill_ms_mean": 139.306,
+          "tpot_ms_mean": 40.928,
+          "tpot_ms_std": 1.171,
+          "decode_tok_s": 24.43,
+          "peak_vram_mb": 4858.9,
+          "kv_cache_prefill_mb_mean": 402.653,
+          "kv_cache_final_mb_mean": 452.985
+        }
+      },
+      "kv": {
+        "prompt256": {
+          "past_key_values_mb": 12.583,
+          "hook_kv_tensor_mb": 12.583,
+          "hook_calls": 48
+        },
+        "prompt1024": {
+          "past_key_values_mb": 50.332,
+          "hook_kv_tensor_mb": 50.332,
+          "hook_calls": 48
+        }
+      }
+    },
+    "v3_groupshare_4x": {
+      "weights_mb": 1473.6,
+      "cache_supported": false,
+      "prefill": {
+        "bs1_seq512": {
+          "batch_size": 1,
+          "seq_len": 512,
+          "latency_ms_mean": 70.617,
+          "latency_ms_std": 2.666,
+          "throughput_tok_s": 7250.4,
+          "peak_vram_mb": 1734.8,
+          "warmup": 5,
+          "timed": 20
+        },
+        "bs8_seq512": {
+          "batch_size": 8,
+          "seq_len": 512,
+          "latency_ms_mean": 79.571,
+          "latency_ms_std": 0.436,
+          "throughput_tok_s": 51476.2,
+          "peak_vram_mb": 2446.8,
+          "warmup": 5,
+          "timed": 20
+        },
+        "bs1_seq2048": {
+          "batch_size": 1,
+          "seq_len": 2048,
+          "latency_ms_mean": 71.62,
+          "latency_ms_std": 0.698,
+          "throughput_tok_s": 28595.6,
+          "peak_vram_mb": 2040.0,
+          "warmup": 5,
+          "timed": 20
+        },
+        "bs8_seq2048": {
+          "batch_size": 8,
+          "seq_len": 2048,
+          "latency_ms_mean": 281.446,
+          "latency_ms_std": 0.114,
+          "throughput_tok_s": 58213.6,
+          "peak_vram_mb": 4888.0,
+          "warmup": 5,
+          "timed": 20
+        }
+      },
+      "decode": {
+        "bs1_prompt256": {
+          "batch_size": 1,
+          "prompt_len": 256,
+          "gen_len": 128,
+          "decode_mode": "eager_full_prefix_recompute",
+          "cache_supported": false,
+          "warmup": 1,
+          "timed_repeats": 1,
+          "n_steps": 128,
+          "tpot_ms_mean": 67.885,
+          "tpot_ms_std": 0.494,
+          "decode_tok_s": 14.73,
+          "peak_vram_mb": 1746.8,
+          "kv_tensor_mb_prefill": 12.583,
+          "kv_tensor_mb_final": 18.874,
+          "note": "No KV cache is implemented in the custom v4.2 stage; TPOT is for full-prefix recomputation."
+        },
+        "bs8_prompt256": {
+          "batch_size": 8,
+          "prompt_len": 256,
+          "gen_len": 128,
+          "decode_mode": "eager_full_prefix_recompute",
+          "cache_supported": false,
+          "warmup": 1,
+          "timed_repeats": 1,
+          "n_steps": 128,
+          "tpot_ms_mean": 72.264,
+          "tpot_ms_std": 0.877,
+          "decode_tok_s": 13.84,
+          "peak_vram_mb": 2542.3,
+          "kv_tensor_mb_prefill": 100.663,
+          "kv_tensor_mb_final": 150.995,
+          "note": "No KV cache is implemented in the custom v4.2 stage; TPOT is for full-prefix recomputation."
+        },
+        "bs1_prompt1024": {
+          "batch_size": 1,
+          "prompt_len": 1024,
+          "gen_len": 128,
+          "decode_mode": "eager_full_prefix_recompute",
+          "cache_supported": false,
+          "warmup": 1,
+          "timed_repeats": 1,
+          "n_steps": 128,
+          "tpot_ms_mean": 71.227,
+          "tpot_ms_std": 1.158,
+          "decode_tok_s": 14.04,
+          "peak_vram_mb": 1974.8,
+          "kv_tensor_mb_prefill": 50.332,
+          "kv_tensor_mb_final": 56.623,
+          "note": "No KV cache is implemented in the custom v4.2 stage; TPOT is for full-prefix recomputation."
+        },
+        "bs8_prompt1024": {
+          "batch_size": 8,
+          "prompt_len": 1024,
+          "gen_len": 128,
+          "decode_mode": "eager_full_prefix_recompute",
+          "cache_supported": false,
+          "warmup": 1,
+          "timed_repeats": 1,
+          "n_steps": 128,
+          "tpot_ms_mean": 142.206,
+          "tpot_ms_std": 4.198,
+          "decode_tok_s": 7.03,
+          "peak_vram_mb": 4367.7,
+          "kv_tensor_mb_prefill": 402.653,
+          "kv_tensor_mb_final": 452.985,
+          "note": "No KV cache is implemented in the custom v4.2 stage; TPOT is for full-prefix recomputation."
+        }
+      },
+      "kv": {
+        "prompt256": {
+          "hook_kv_tensor_mb": 12.583,
+          "hook_calls": 48,
+          "note": "Actual K/V tensors per forward; no reusable HF cache in this model."
+        },
+        "prompt1024": {
+          "hook_kv_tensor_mb": 50.332,
+          "hook_calls": 48,
+          "note": "Actual K/V tensors per forward; no reusable HF cache in this model."
+        }
+      }
+    },
+    "v4_2_fixed_k8": {
+      "weights_mb": 1418.8,
+      "cache_supported": false,
+      "prefill": {
+        "bs1_seq512": {
+          "batch_size": 1,
+          "seq_len": 512,
+          "latency_ms_mean": 71.702,
+          "latency_ms_std": 4.305,
+          "throughput_tok_s": 7140.6,
+          "peak_vram_mb": 1680.2,
+          "warmup": 5,
+          "timed": 20
+        },
+        "bs8_seq512": {
+          "batch_size": 8,
+          "seq_len": 512,
+          "latency_ms_mean": 88.624,
+          "latency_ms_std": 12.606,
+          "throughput_tok_s": 46217.6,
+          "peak_vram_mb": 2392.5,
+          "warmup": 5,
+          "timed": 20
+        },
+        "bs1_seq2048": {
+          "batch_size": 1,
+          "seq_len": 2048,
+          "latency_ms_mean": 75.954,
+          "latency_ms_std": 0.261,
+          "throughput_tok_s": 26963.8,
+          "peak_vram_mb": 1985.9,
+          "warmup": 5,
+          "timed": 20
+        },
+        "bs8_seq2048": {
+          "batch_size": 8,
+          "seq_len": 2048,
+          "latency_ms_mean": 211.909,
+          "latency_ms_std": 0.122,
+          "throughput_tok_s": 77316.2,
+          "peak_vram_mb": 4835.0,
+          "warmup": 5,
+          "timed": 20
+        }
+      },
+      "decode": {
+        "bs1_prompt256": {
+          "batch_size": 1,
+          "prompt_len": 256,
+          "gen_len": 128,
+          "decode_mode": "eager_full_prefix_recompute",
+          "cache_supported": false,
+          "warmup": 1,
+          "timed_repeats": 1,
+          "n_steps": 128,
+          "tpot_ms_mean": 70.854,
+          "tpot_ms_std": 0.591,
+          "decode_tok_s": 14.11,
+          "peak_vram_mb": 1692.1,
+          "kv_tensor_mb_prefill": 8.389,
+          "kv_tensor_mb_final": 12.583,
+          "note": "No KV cache is implemented in the custom v4.2 stage; TPOT is for full-prefix recomputation."
+        },
+        "bs8_prompt256": {
+          "batch_size": 8,
+          "prompt_len": 256,
+          "gen_len": 128,
+          "decode_mode": "eager_full_prefix_recompute",
+          "cache_supported": false,
+          "warmup": 1,
+          "timed_repeats": 1,
+          "n_steps": 128,
+          "tpot_ms_mean": 78.431,
+          "tpot_ms_std": 1.249,
+          "decode_tok_s": 12.75,
+          "peak_vram_mb": 2487.8,
+          "kv_tensor_mb_prefill": 67.109,
+          "kv_tensor_mb_final": 100.663,
+          "note": "No KV cache is implemented in the custom v4.2 stage; TPOT is for full-prefix recomputation."
+        },
+        "bs1_prompt1024": {
+          "batch_size": 1,
+          "prompt_len": 1024,
+          "gen_len": 128,
+          "decode_mode": "eager_full_prefix_recompute",
+          "cache_supported": false,
+          "warmup": 1,
+          "timed_repeats": 1,
+          "n_steps": 128,
+          "tpot_ms_mean": 74.848,
+          "tpot_ms_std": 1.108,
+          "decode_tok_s": 13.36,
+          "peak_vram_mb": 1920.4,
+          "kv_tensor_mb_prefill": 33.554,
+          "kv_tensor_mb_final": 37.749,
+          "note": "No KV cache is implemented in the custom v4.2 stage; TPOT is for full-prefix recomputation."
+        },
+        "bs8_prompt1024": {
+          "batch_size": 8,
+          "prompt_len": 1024,
+          "gen_len": 128,
+          "decode_mode": "eager_full_prefix_recompute",
+          "cache_supported": false,
+          "warmup": 1,
+          "timed_repeats": 1,
+          "n_steps": 128,
+          "tpot_ms_mean": 124.268,
+          "tpot_ms_std": 2.918,
+          "decode_tok_s": 8.05,
+          "peak_vram_mb": 4313.9,
+          "kv_tensor_mb_prefill": 268.435,
+          "kv_tensor_mb_final": 301.99,
+          "note": "No KV cache is implemented in the custom v4.2 stage; TPOT is for full-prefix recomputation."
+        }
+      },
+      "kv": {
+        "prompt256": {
+          "hook_kv_tensor_mb": 8.389,
+          "hook_calls": 32,
+          "note": "Actual K/V tensors per forward; no reusable HF cache in this model."
+        },
+        "prompt1024": {
+          "hook_kv_tensor_mb": 33.554,
+          "hook_calls": 32,
+          "note": "Actual K/V tensors per forward; no reusable HF cache in this model."
+        }
+      }
+    },
+    "v4_2_softmin": {
+      "weights_mb": 1418.8,
+      "cache_supported": false,
+      "prefill": {
+        "bs1_seq512": {
+          "batch_size": 1,
+          "seq_len": 512,
+          "latency_ms_mean": 101.276,
+          "latency_ms_std": 0.356,
+          "throughput_tok_s": 5055.5,
+          "peak_vram_mb": 1680.2,
+          "warmup": 5,
+          "timed": 20
+        },
+        "bs8_seq512": {
+          "batch_size": 8,
+          "seq_len": 512,
+          "latency_ms_mean": 117.974,
+          "latency_ms_std": 0.63,
+          "throughput_tok_s": 34719.6,
+          "peak_vram_mb": 2392.6,
+          "warmup": 5,
+          "timed": 20
+        },
+        "bs1_seq2048": {
+          "batch_size": 1,
+          "seq_len": 2048,
+          "latency_ms_mean": 108.241,
+          "latency_ms_std": 0.667,
+          "throughput_tok_s": 18920.7,
+          "peak_vram_mb": 1985.9,
+          "warmup": 5,
+          "timed": 20
+        },
+        "bs8_seq2048": {
+          "batch_size": 8,
+          "seq_len": 2048,
+          "latency_ms_mean": 267.636,
+          "latency_ms_std": 0.467,
+          "throughput_tok_s": 61217.5,
+          "peak_vram_mb": 4835.5,
+          "warmup": 5,
+          "timed": 20
+        }
+      },
+      "decode": {
+        "bs1_prompt256": {
+          "batch_size": 1,
+          "prompt_len": 256,
+          "gen_len": 128,
+          "decode_mode": "eager_full_prefix_recompute",
+          "cache_supported": false,
+          "warmup": 1,
+          "timed_repeats": 1,
+          "n_steps": 128,
+          "tpot_ms_mean": 100.62,
+          "tpot_ms_std": 1.083,
+          "decode_tok_s": 9.94,
+          "peak_vram_mb": 1692.1,
+          "kv_tensor_mb_prefill": 10.486,
+          "kv_tensor_mb_final": 15.729,
+          "note": "No KV cache is implemented in the custom v4.2 stage; TPOT is for full-prefix recomputation."
+        },
+        "bs8_prompt256": {
+          "batch_size": 8,
+          "prompt_len": 256,
+          "gen_len": 128,
+          "decode_mode": "eager_full_prefix_recompute",
+          "cache_supported": false,
+          "warmup": 1,
+          "timed_repeats": 1,
+          "n_steps": 128,
+          "tpot_ms_mean": 109.25,
+          "tpot_ms_std": 0.97,
+          "decode_tok_s": 9.15,
+          "peak_vram_mb": 2487.9,
+          "kv_tensor_mb_prefill": 83.886,
+          "kv_tensor_mb_final": 125.829,
+          "note": "No KV cache is implemented in the custom v4.2 stage; TPOT is for full-prefix recomputation."
+        },
+        "bs1_prompt1024": {
+          "batch_size": 1,
+          "prompt_len": 1024,
+          "gen_len": 128,
+          "decode_mode": "eager_full_prefix_recompute",
+          "cache_supported": false,
+          "warmup": 1,
+          "timed_repeats": 1,
+          "n_steps": 128,
+          "tpot_ms_mean": 105.33,
+          "tpot_ms_std": 2.651,
+          "decode_tok_s": 9.49,
+          "peak_vram_mb": 1920.5,
+          "kv_tensor_mb_prefill": 41.943,
+          "kv_tensor_mb_final": 47.186,
+          "note": "No KV cache is implemented in the custom v4.2 stage; TPOT is for full-prefix recomputation."
+        },
+        "bs8_prompt1024": {
+          "batch_size": 8,
+          "prompt_len": 1024,
+          "gen_len": 128,
+          "decode_mode": "eager_full_prefix_recompute",
+          "cache_supported": false,
+          "warmup": 1,
+          "timed_repeats": 1,
+          "n_steps": 128,
+          "tpot_ms_mean": 162.172,
+          "tpot_ms_std": 2.989,
+          "decode_tok_s": 6.17,
+          "peak_vram_mb": 4314.2,
+          "kv_tensor_mb_prefill": 335.544,
+          "kv_tensor_mb_final": 377.487,
+          "note": "No KV cache is implemented in the custom v4.2 stage; TPOT is for full-prefix recomputation."
+        }
+      },
+      "kv": {
+        "prompt256": {
+          "hook_kv_tensor_mb": 10.486,
+          "hook_calls": 40,
+          "note": "Actual K/V tensors per forward; no reusable HF cache in this model."
+        },
+        "prompt1024": {
+          "hook_kv_tensor_mb": 41.943,
+          "hook_calls": 40,
+          "note": "Actual K/V tensors per forward; no reusable HF cache in this model."
+        }
+      }
+    }
+  },
+  "elapsed_sec": 868.8
+}

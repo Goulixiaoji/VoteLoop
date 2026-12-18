@@ -1,0 +1,22 @@
+{
+  "model_id": "ibm-granite/granite-3.1-1b-a400m-base",
+  "seq_len": 512,
+  "chunk_len": 513,
+  "calib_shape": [
+    256,
+    512
+  ],
+  "train_chunks_shape": [
+    58494,
+    513
+  ],
+  "train_tokens": 29948928,
+  "train_mix_chunks": {
+    "cosmo": 29244,
+    "finemath": 14625,
+    "wikitext": 14625
+  },
+  "val_seqs": 64,
+  "val_tokens_each": 32768,
+  "seed": 42
+}

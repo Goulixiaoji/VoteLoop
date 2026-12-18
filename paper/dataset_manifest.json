@@ -1,0 +1,93 @@
+{
+  "artifact": "VoteLoop-MoE v4.2 mechanism study",
+  "date": "2026-12-18",
+  "model": {
+    "id": "ibm-granite/granite-3.1-1b-a400m-base",
+    "revision": "408b6e90baab8cf24f4aa9f8e19703ffa0a53b29",
+    "tokenizer": "same as model"
+  },
+  "datasets": {
+    "cosmopedia_v2": {
+      "repo": "HuggingFaceTB/smollm-corpus",
+      "config": "cosmopedia-v2",
+      "revision": "3ba9d605774198c5868892d7a8deda78031a781f",
+      "train_shards": [
+        "train-00000-of-00104.parquet"
+      ],
+      "val_shards": [
+        "train-00002-of-00104.parquet"
+      ],
+      "first_train_shard_sha256": "5a25721146377d6e7f288c244e991df93e672b8cc3e535fd4aac5da4cdb1491d"
+    },
+    "finemath_4plus": {
+      "repo": "HuggingFaceTB/finemath",
+      "config": "finemath-4plus",
+      "revision": "e92b25a616738fe95dc186b64dfb19f9c8525594",
+      "train_shards": [
+        "train-00000-of-00064.parquet"
+      ],
+      "val_shards": [
+        "train-00003-of-00064.parquet"
+      ],
+      "first_train_shard_sha256": "5d0b26114b4cf309c82a4ba8f6f45857480b27812e23a46b61b45e8bbed61fe5",
+      "extra_finemath_shard_policy": "read shards from index max(2, floor(64/3)) = 21 onward; stop after 15.5M extra tokens"
+    },
+    "wikitext_103": {
+      "repo": "Salesforce/wikitext",
+      "config": "wikitext-103-v1",
+      "revision": "b08601e04326c79dfdd32d625aee71d232d685c3",
+      "train_split": "train",
+      "val_split": "validation",
+      "note": "validation is the official WikiText-103 validation split"
+    }
+  },
+  "derived_arrays": {
+    "train_chunks_45m.npy": {
+      "shape": [
+        88767,
+        513
+      ],
+      "target_tokens": 45448704,
+      "sha256": "99c81c141252f70fa7787285534a4c06bbdfdc59ebaebdff205ada09991e4e8c"
+    },
+    "train_chunks.npy": {
+      "shape": [
+        58494,
+        513
+      ],
+      "target_tokens": 29948928,
+      "sha256": "3a1bcc53b9ca9fede0337fd47f4bb0e95e9daea13f72f89decd7363aee194221"
+    },
+    "val_cosmo.npy": {
+      "shape": [
+        64,
+        513
+      ],
+      "sha256": "84d0596ea55da79b08cdfd06231e32b7d08f7731cb264a5ec851b86ea916f288"
+    },
+    "val_finemath.npy": {
+      "shape": [
+        64,
+        513
+      ],
+      "sha256": "47f92c0b95e4ef623b26e8e1c86ae61a2183ec0b97640e01f659d84a8b5eee3e"
+    },
+    "val_wikitext.npy": {
+      "shape": [
+        64,
+        513
+      ],
+      "sha256": "2ed6cdde3cba5e6a657662f8c3e3bc3a0433c89fd80ea1c4a83a83225122ae2d"
+    }
+  },
+  "verification": {
+    "method": "SHA256 of local first train shards compared with HF LFS sha256; WikiText revision read from local HF cache snapshot.",
+    "first_shards_verified": true,
+    "all_shards_verified": false
+  },
+  "code": {
+    "repository": "https://github.com/Goulixiaoji/VoteLoop",
+    "release_tag": "v4.2-mechanism",
+    "commit_note": "The release tag points to the final paper/code commit; see the repository."
+  }
+}

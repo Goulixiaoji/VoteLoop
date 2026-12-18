@@ -1,0 +1,8 @@
+{
+  "total_chunks": 88767,
+  "total_tokens": 45448704,
+  "base_v3_chunks": 58494,
+  "extra_finemath_chunks": 30273,
+  "approx_mix": "~50% FineMath-4plus, ~33% Cosmopedia-v2, ~17% WikiText-103",
+  "elapsed_sec": 59.6
+}

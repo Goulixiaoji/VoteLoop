@@ -1,0 +1,49 @@
+{
+  "seed": 43,
+  "checkpoint": "/root/autodl-tmp/moe_v4_2_closure/revision_v3_2/runs/v42_logitonly_seed43/student_v4_2_phase2.pt",
+  "fixed_k": 9,
+  "domains": {
+    "cosmo": {
+      "n_seq": 64,
+      "vote_ce": 2.4533424638211727,
+      "no_vote_ce": 2.499041184782982,
+      "vote_ppl": 11.627145153940234,
+      "no_vote_ppl": 12.17081879816891,
+      "paired_ce_diff_novote_minus_vote": {
+        "mean": 0.04569872096180916,
+        "ci95": [
+          0.0419945877045393,
+          0.04940506163984537
+        ]
+      }
+    },
+    "finemath": {
+      "n_seq": 64,
+      "vote_ce": 2.3199830166995525,
+      "no_vote_ce": 2.342791670933366,
+      "vote_ppl": 10.175501491006829,
+      "no_vote_ppl": 10.410258049468835,
+      "paired_ce_diff_novote_minus_vote": {
+        "mean": 0.022808654233813286,
+        "ci95": [
+          0.019876208901405335,
+          0.026026406837627292
+        ]
+      }
+    },
+    "wikitext": {
+      "n_seq": 64,
+      "vote_ce": 2.9385994896292686,
+      "no_vote_ce": 2.9727028869092464,
+      "vote_ppl": 18.88937301571387,
+      "no_vote_ppl": 19.544675314596194,
+      "paired_ce_diff_novote_minus_vote": {
+        "mean": 0.0341033972799778,
+        "ci95": [
+          0.030153105035424232,
+          0.03796342965215445
+        ]
+      }
+    }
+  }
+}
