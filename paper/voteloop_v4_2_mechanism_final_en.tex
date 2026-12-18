@@ -1,8 +1,9 @@
-% !TEX program = xelatex
+% !TEX program = pdflatex
 \documentclass[11pt,a4paper]{article}
 
 \usepackage[margin=2.2cm]{geometry}
 \usepackage[T1]{fontenc}
+\usepackage{lmodern}
 \usepackage{booktabs}
 \usepackage{tabularx}
 \usepackage{array}
@@ -13,6 +14,7 @@
 \usepackage{enumitem}
 \usepackage{microtype}
 \usepackage{hyperref}
+\usepackage{placeins}
 
 \graphicspath{{./}}
 
@@ -40,55 +42,66 @@ Stopping Behavior, Voting Effects, and Depth Allocation}
 \date{December 2026}
 
 \begin{document}
+\pagestyle{plain}
 \maketitle
 
 \begin{abstract}
-VoteLoop-MoE v4.2 is intended to reduce middle-layer redundancy in a mixture-of-experts (MoE) model through dual-pool expert sharing and to let easy and hard examples use different computation depths. This paper studies whether these intentions are realized; it does not compare v4.2 with E1/E2 or other compression architectures. Using the v4.2 logit-only setup (45M tokens, about 208M trainable parameters, 8 Stage-2 KV layers) and three training seeds, we compare dynamic $K$, fixed $K$, inference-time no-voting, and the relation between actual $K$ and teacher entropy. The three-seed WikiText perplexity is $19.13\pm0.28$, while depth varies strongly across seeds: $\mathrm{hiK}\ge10$ ranges from 7.5\% to 38.6\%. The complete stopping distribution shows that the conditional stopping hazard is near zero for $K<9$ and that most mass appears at $K=9$ and $K=10$; actual stopping depth is therefore concentrated at 9--10. Inference-time no-voting raises WikiText cross-entropy by about 0.04; even when $K$ is fixed at 9, no-voting still raises CE by about 0.034--0.042, so the effect is not only a change in the number of iterations. The paired CE difference between dynamic $K$ and fixed $K=9$ is only between $-0.0007$ and $-0.0051$; for WikiText, all three confidence intervals include zero, and dynamic meanK is above 9. We therefore do not claim a quality--compute benefit from dynamic depth. After recomputing with actual chosen $K$, the relation between $K$ and teacher entropy is inconsistent across seeds. Buckets based on teacher CE and student CE remain unfinished, so we do not claim that the model has achieved difficulty-based depth allocation. Finally, the cost benchmark is explicitly framed as an audit of the current implementation, not as an architectural speed claim. These results support an empirical study of the mechanisms in v4.2, but they neither identify the training cause of the observed stopping pattern nor establish that dynamic depth saves computation.
+VoteLoop-MoE v4.2 is intended to reduce functional redundancy in the middle layers of a mixture-of-experts (MoE) model through dual-pool expert sharing, and to let easy and hard examples use different computation depths. This paper studies whether these intentions are realized; it does not compare v4.2 with other compression architectures. Using the v4.2 logit-only protocol (45M tokens, about 206M trainable parameters in Phase 2, and eight Stage-2 KV layers) and three training seeds, we compare dynamic $K$, fixed $K$, inference-time no-voting, and the relation between actual $K$ and teacher entropy. Three-seed WikiText PPL is $19.13\pm0.28$, but depth varies substantially across seeds: WikiText $\mathrm{hiK}\ge10$ ranges from 7.5\% to 38.6\%. The complete stopping distribution shows that the conditional stopping hazard is near zero for $K<9$, with most stopping mass at $K=9$ and $K=10$; actual stopping depth is therefore concentrated at 9--10. Disabling recurrent voting feedback at inference raises WikiText CE by about 0.04; even at fixed $K=9$, disabling this feedback still raises CE by about 0.034--0.042, so the degradation is not merely caused by more iterations. The paired CE difference between dynamic $K$ and fixed $K=9$ ranges from $-0.0012$ to $-0.0051$; all three WikiText intervals include zero, and dynamic meanK is above 9. A same-marginal random-exit baseline has PPL 0.02--0.11 higher than the dynamic policy, supporting the value of token-conditional assignment over random assignment, although the seed-44 Cosmo/FineMath differences and seed-42 FineMath (0.033) are close to the 0.03 self-check noise bound. We still do not claim a quality--compute benefit relative to fixed $K=9$. Recomputing with actual chosen $K$ yields inconsistent $K$--teacher-entropy relations across seeds; teacher-CE and student-CE tercile buckets do not show $K$ increasing monotonically with difficulty, so we do not claim difficulty-based depth allocation. The cost benchmark is explicitly framed as an audit of the current implementation, not as an architectural speed claim. These results support an empirical study of the mechanisms in v4.2, but they neither identify the training cause of the observed stopping pattern nor establish that dynamic depth saves computation.
 \end{abstract}
 
 \section{Introduction}
 
-Mixture-of-experts (MoE) models route each token to a small number of experts through top-$k$ routing, increasing total parameter count while controlling the activated computation per token \cite{shazeer2017,fedus2022}. The structure has been widely used in open models \cite{muennighoff2024,granite2024}. For deployment, however, layer-wise expert storage, inter-layer repetition, and KV-cache costs remain real. A natural compression idea is to merge experts with similar functions into cross-layer shared pools and to use several recurrent stations to decide how deeply each token should run. The dual-pool structure of v4.2 is an instance of this idea: it keeps anchor layers at the beginning and end, builds a shallow-mid pool and a deep pool in the middle, and cycles through eight Stage-2 stations.
+Mixture-of-experts (MoE) models route each token to a small number of experts through top-$k$ routing, increasing total parameter count while controlling the activated computation for each token \cite{shazeer2017,fedus2022}. The structure has been widely used in open models \cite{muennighoff2024,granite2024}. For deployment, however, layer-wise expert storage, inter-layer repetition, and KV-cache costs remain real. A natural compression idea is to merge experts with similar functions into cross-layer shared pools and to use several recurrent stations to decide how deeply each token should run. The dual-pool structure of v4.2 is an instance of this idea: it keeps anchor layers at the beginning and end, builds a shallow-mid pool and a deep pool in the middle, and cycles through eight Stage-2 stations.
 
-The design of v4.2 targets two problems. First, middle layers of an MoE model can contain functional redundancy and repetition: if experts at different layers are highly similar, storing them separately wastes parameters. Second, the original model tends to use the same depth for easy and hard examples; the goal is to let easy examples stop earlier and hard examples run longer. To preserve quality after compression, v4.2 also uses expert voting to produce routing and stopping signals. These are design intentions, not conclusions of this paper.
+The design of v4.2 targets two problems. First, middle layers of an MoE model can contain functional redundancy and repetition: if experts at different layers are highly similar, storing them separately would waste parameters. Second, the original model tends to use the same depth for easy and hard examples; the goal is to let easy examples stop earlier and hard examples run longer. To preserve quality after compression, v4.2 also uses expert voting to produce routing and stopping signals. These are design intentions, not conclusions of this paper.
 
-A compression architecture should be evaluated not only by whether its intended mechanisms exist. Under our setup, at least four questions arise:
+A compression architecture should be evaluated not only by overall quality metrics, but also by whether its intended mechanisms actually materialize. Under our setup, at least four questions arise:
 \begin{itemize}
   \item \textbf{RQ1}: Does the v4.2 stopper distinguish exit times according to token state?
-  \item \textbf{RQ2}: What effect does voting have on quality and stopping decisions?
+  \item \textbf{RQ2}: What effect does voting feedback have on quality and stopping decisions?
   \item \textbf{RQ3}: Relative to fixed $K$, does the dynamic policy provide a quality--compute benefit?
   \item \textbf{RQ4}: What patterns do the stopping probability and stopping bias exhibit, and how do they relate to the concentration of $K$ at 9--10?
 \end{itemize}
 
-This paper is an empirical diagnostic, not a comparison of new methods. We use only v4.2 under the logit-only training setup and seeds 42/43/44. We do not add an E1/E2 bridge, do not perform full fine-tuning, and do not claim that VoteLoop is better than other architectures. Our contributions are fourfold. First, we report PPL, meanK, $K$ distributions, and stopping probabilities for three seeds, making seed variation explicit. Second, we report depth metrics and a fixed-$K=9$ control for no-voting, showing that the effect of voting is not merely a change in $K$. Third, we provide paired, per-seed, per-domain comparisons between dynamic $K$ and fixed $K=8/9$, together with paired-CE intervals; the intervals describe sequence-sampling uncertainty conditional on a fixed checkpoint. Fourth, we distinguish the observation at $K=9$--10 from its training cause: without a budget-loss control or training-process evidence, we do not present the absence of an early-stop incentive as an established cause.
+This paper is an empirical diagnosis, not a comparison of new methods. We use only v4.2 under the logit-only training setup and seeds 42/43/44. We do not add a cross-architecture bridge, do not perform full fine-tuning, and do not claim that VoteLoop is better than other architectures. Our contributions are fourfold. First, we report PPL, meanK, $K$ distributions, and stopping probabilities for three seeds, making seed variation explicit. Second, we report depth metrics and a fixed-$K=9$ control for no-voting, showing that the effect of voting feedback is not merely a change in $K$. Third, we provide paired, per-seed, per-domain comparisons between dynamic $K$ and fixed $K=8$ and $K=9$, together with a complete fixed-$K$ sweep and a same-marginal random-exit baseline. Fourth, we distinguish the observation at $K=9$--10 from its training cause: without a budget-loss control or training-process evidence, we do not present the absence of an early-stop incentive as an established cause.
 
 \section{Related Work}
 
 Sparse-gated MoE uses top-$k$ routing to control activated computation while increasing total parameters \cite{shazeer2017,fedus2022}; recent open models have extended this structure to multi-scale training \cite{muennighoff2024}. Compression work on MoE falls roughly into three groups. The first prunes or removes layers and exploits redundancy outside anchor layers and layers with large activations. The second merges experts within layers \cite{li2023}. The third uses weight sharing or recurrent reuse to tie computation at different depths to a small set of shared modules. Universal Transformers studied recurrent depth with shared parameters \cite{dehghani2019}; v4.2 additionally shares attention stations and cross-layer expert pools and cycles between pools.
 
-Dynamic depth and early stopping provide another route to lower average computation. Depth-Adaptive Transformer allows different tokens to exit at different layers \cite{elbayad2020}, and Mixture-of-Depths formulates dynamic computation allocation as a capacity constraint \cite{raposo2024}. These methods differ from a sequential recurrent structure in that v4.2's exit condition can only choose a prefix along the station order, with the stopping threshold applied to cumulative stopping probability. Our $K$-sweep, fixed-$K$ controls, and stopping diagnostics test where this sequential structure locks effective depth in the present setup.
+Dynamic depth and early stopping provide another route to lower average computation. Depth-Adaptive Transformer allows different tokens to exit at different layers \cite{elbayad2020}, and Mixture-of-Depths formulates dynamic computation allocation as a capacity constraint \cite{raposo2024}. These methods differ from a sequential recurrent structure in that v4.2's exit condition can only choose a prefix along the station order, with the stopping threshold applied to cumulative stopping probability. Our $K$-sweep, fixed-$K$ controls, and stopping diagnostics test where this sequential structure locks effective depth in the present setup. Adaptive Computation Time and PonderNet formulate halting via stepwise halting probabilities and cumulative/survival distributions \cite{graves2016,banino2021}; our $q_t=S_{t-1}p_t$ uses the same survival-distribution notation. CALM and LayerSkip apply early exit to large language models \cite{schuster2022,elhoushi2024}.
 
-Massive-activation work suggests that boundary layers and a few large-activation dimensions are especially sensitive to compression \cite{sun2024}; this is one motivation for retaining anchor layers in v4.2 rather than pooling all layers. We do not directly compare v4.2 with those external works; they constrain the research questions and evaluation scope.
+Massive-activation work suggests that boundary layers and a few large-activation dimensions are especially sensitive to compression \cite{sun2024}; this is one motivation for retaining anchor layers in v4.2 rather than pooling all layers. We do not directly compare v4.2 with those external works; they frame the research questions and evaluation scope.
 
 \section{Architecture, Training Setup, and Statistical Definitions}
 
 \subsection{Dual-Pool v4.2 and Its Stopper}
 
-v4.2 keeps boundary anchor layers, builds shallow-mid and deep expert pools in the middle, and cycles through eight Stage-2 attention stations. The station layers are
+The base model is Granite-3.1-1B-A400M: 24 layers, 32 experts per layer, top-8 routing, hidden size 1024, intermediate size 512, 16 attention heads, 8 KV heads, and 1.334B total parameters. v4.2 freezes the leading L0--L5, merges the 16 expert layers L6--L21 into two 64-expert pools (Pool A from L6--L13 and Pool B from L14--L21), and retains only eight Stage-2 attention stations; L22--L23 are kept as trailing anchors (\code{stage2_end=22}). The station layers are
 \[
 L=\{6,8,10,12,14,16,18,20\},
 \]
-where $L$ is a 0-indexed Granite layer index. $K=4$ means the first four stations; $K=8$ means all eight stations; $K=9$--$12$ means additional deep passes on L20/Pool B. $K_{\max}=12$. We do not treat $K<8$ as solved.
+where $L$ is a 0-indexed Granite layer index. Pool A clusters the $8\times32=256$ experts of L6--L13 into 64 slots (reference layer L9), and Pool B clusters the 256 experts of L14--L21 into 64 slots (reference layer L17). Specifically, we first apply Procrustes alignment to the reference layer, then perform balanced hierarchical clustering of expert functional fingerprints, average weights using load frequencies, and align hidden units via Hungarian matching. The remaining eight attention layers are not retained separately; their expert parameters only participate in the pool merge. $K=4$ means the first four stations, $K=8$ means all eight stations, and $K=9$--$12$ means additional deep passes on L20/Pool B; $K_{\max}=12$. We do not treat $K<8$ as solved.
 
-At each station, experts produce rank-32 vote vectors; pairwise vote logits and a self-loop penalty are followed by authority-weighted done scores; a soft-min aggregation produces stopping probabilities. Stopping in v4.2 is per token: tokens in the same batch can exit at different stations.
+Each station's experts produce rank-32 vote vectors. The previous vote is fed back to the next router through a peer-to-peer vote logit and a self-loop penalty. At step $t$, let $b_t$ be the router's base logits, $v_{t-1}$ the previous vote, $m_{t-1}$ the previous expert-selection mask, and $\lambda$ the per-pool self-loop coefficient. The combined logits are
+\[
+c_t = b_t + v_{t-1} - \operatorname{softplus}(\lambda)\odot m_{t-1}.
+\]
+At $t=1$ and at the pool-handoff step $t=5$, no previous vote or self-loop term is used, and $c_t=b_t$. The gate applies top-8 softmax to $c_t$, yielding gates $g_i$; the current pool's veto head produces done scores $d_i$ and authorities $a_i$, with normalized weights
+\[
+w_i = \frac{g_i a_i}{\sum_j g_j a_j},\qquad
+s_t = -\frac{1}{\gamma}\log\sum_i w_i \exp(-\gamma d_i),\qquad
+p_t = \sigma(s_t + \beta_t),
+\]
+where the soft-min temperature is $\gamma=2.0$ (distinct from the stopping threshold $\tau$), and $\beta_t$ is \code{step_stop_bias}. For completeness, let $C=64$ be the number of experts per pool and $z_i$ the intermediate activation of expert $i$. Each expert outputs a rank-32 vector $u_i=W^{v}_i z_i$; the gated weighted vote is $\bar u=\sum_i g_i u_i$, which is projected by $W^{d}$ into $C$-dimensional vote logits $v_t$ passed to the next step; $g_i=0$ for experts not in the top-8 set. The veto head outputs a two-dimensional pair $(d_i,\tilde a_i)$ for each expert, where $d_i$ is the done score in the formula above and $a_i=\operatorname{softplus}(\tilde a_i)+10^{-3}$ is the authority. Stopping is per token: tokens in the same batch can exit at different stations.
 
 \subsection{Conditional Stopping Probability and Marginal Stopping Probability}
 
-To avoid conflating different quantities, let $t=1,\dots,12$ index the recurrent step ($K=t$), and let $p_t$ be the conditional stopping hazard computed in a full 12-step forward pass. Let $S_t$ denote the probability of surviving through step $t$, with $S_0=1$. Then
+To avoid conflating different quantities, let $t=1,\dots,12$ index the recurrent step ($K=t$), and let $p_t$ be the conditional stopping hazard computed in a complete 12-step forward pass. Let $S_t$ be the probability of surviving through step $t$, with $S_0=1$. Then
 \[
 q_t=S_{t-1}p_t,\qquad S_t=S_{t-1}(1-p_t).
 \]
-Here $q_t$ is the marginal probability of stopping exactly at step $t$. The actual chosen $K$ is the first $t$ such that
+Here $q_t$ is the marginal probability of stopping exactly at step $t$ (with $q_{12}=S_{11}$ in the implementation). The actual chosen $K$ is the first $t$ such that
 \[
 \sum_{j=1}^{t}q_j\ge0.5.
 \]
@@ -96,34 +109,34 @@ The threshold 0.5 applies to the \emph{cumulative} $q$, not to a single-step $p_
 
 \subsection{Logit-Only Training Setup}
 
-The main setup is v4.2 logit-only (below, the logit-only setup):
+The main protocol is v4.2 logit-only:
 \begin{itemize}
   \item 45M tokens: Phase 1 uses 5M alignment tokens and Phase 2 uses 40M tokens;
-  \item only logit distillation KL and CE are retained; hidden loss, budget loss, aux, and deep rollout are all 0;
-  \item about 709M total parameters and about 208M trainable parameters;
-  \item 8 Stage-2 KV layers and \code{k_max=12};
+  \item only logit distillation KL and CE are retained; hidden loss, budget loss, load-balance auxiliary loss, and deep-rollout probability are all 0;
+  \item about 709M total parameters; about 4.5M trainable parameters in Phase 1 and 206M in Phase 2;
+  \item 8 Stage-2 KV layers and $K_{\max}=12$;
   \item training seeds 42/43/44;
   \item validation uses 64 fixed 513-token windows per domain (32,768 target tokens each), with evaluation every 150 steps.
 \end{itemize}
-We do not use hidden alignment, budget penalties, or additional Stage-B/C objectives for causal interpretation; this is also why the lack of earlier stopping is an observation rather than something attributable to a specific training objective.
+The optimizer is AdamW ($\beta=(0.9,0.95)$, $\epsilon=10^{-8}$), and the global batch is $8\times4=32$ sequences of 512 tokens (16,384 tokens per step). Phase 1 and Phase 2 use 305 and 2441 steps, respectively, consuming 44.990M tokens in total; the training array contains 45.449M target tokens, leaving about 0.458M unvisited. The Phase 1 learning rate is $8\times10^{-4}$. The Phase 2 learning rate is $3\times10^{-4}$ for adapters and $1.5\times10^{-4}$ for expert weights. After 4\% linear warmup, Phase 1 decays to $10^{-4}$ and Phase 2 to $10^{-5}$ (both adapter and expert-weight groups use the same cosine endpoint). Gradient clipping is 1.0, and weight decay 0.01 is applied only to Phase 2 in-pool expert weights. The KL distillation temperature is 2.0$\to$1.0, $\lambda_{KL}=1.0$, and $\lambda_{CE}$ increases from 0.1 to 0.3, with the last 20\% as a cooldown segment. Stage 1 (L0--L5) is entirely frozen; Stage 2 (L6--L21) trains norms, LoRA, low-rank adapters, station router biases, routers, step embeddings, stop bias, self-loop coefficients, and vote/veto heads; Phase 2 additionally trains in-pool expert weights; Stage 3 (L22--L23) trains norms and attention LoRA, while its MoE expert weights remain frozen. Stage-2 attention LoRA has rank 16, adapter rank 32, and vote/veto rank 32; Stage-3 attention LoRA has rank 8. Phase 1 is only a 5M parameter-alignment phase; Phase 2 continues for 40M tokens. The router bias is updated by $5\times10^{-4}$ per step and clamped to $[-0.5, 0.5]$; this is an auxiliary-loss-free load-balancing rule and must not be confused with setting the auxiliary loss to zero. We do not use hidden alignment, budget penalties, or additional phase objectives for causal interpretation; this is why ``dynamic depth does not stop earlier'' is an observation rather than a consequence attributable to a particular training objective.
 
 \section{Experimental Design}
 
 \subsection{Seeds and Evaluated Unit}
 
-The main PPL table comes from the final report's dynamic evaluation. The control tables come from one paired run of the same checkpoints, data, and configuration, jointly evaluating dynamic $K$, fixed $K=8/9$, and no-voting at fixed $K=9$. Because the custom bf16/SDPA MoE is not bitwise reproducible, repeated runs of the same configuration can differ by about 0.01--0.05 PPL; paired CE differences are computed within the same run. Section \ref{sec:results} gives the source note again.
+The main tables use the final report's dynamic evaluation. Control tables use a \emph{single paired run} of the same checkpoints, data, and configuration, jointly evaluating dynamic $K$, fixed $K=8/9$, and no-voting at fixed $K=9$. Because the custom bf16/SDPA MoE is not bitwise reproducible, repeated runs of the same configuration can differ by about 0.01--0.07 PPL; paired CE differences are computed within the same run. Source provenance is summarized again in Section \ref{sec:results}. All three seeds share \code{train_chunks_45m.npy}; each seed's Phase 1/Phase 2 batch order is determined by independent permutations seeded with \code{seed+101} and \code{seed+202}, respectively. They therefore share the data split and shuffled chunk order but not the training-time batch traversal order. Paired differences are computed within one run; we have not repeated the pairing to quantify run-to-run variation, which is a statistical limitation of this paper.
 
 \subsection{No-Voting and Fixed-K Controls}
 
-The no-voting ablation disables the voting signal at inference time without changing weights. To test whether the CE increase is only caused by more iterations, we also report the meanK and hiK after disabling voting and a no-voting control at fixed $K=9$. The fixed-$K$ control removes the stopping-path change and therefore separates part of the effect of the voting signal; we do not further decompose the effect into routing, attention, and stopping-head contributions.
+The no-voting ablation disables voting feedback at inference without changing weights. Specifically, at each step it sets the combined logits to the router's base logits $b_t$, removing the previous vote and self-loop penalty; the first step and the pool-handoff step already do not use a previous vote. The stopping head's done score and authority still use the current pool. The ablation therefore measures the effect of recurrent vote-to-router feedback, not ``disabling the stopping head'' or ``disabling all voting paths''; the independent role of those paths still requires additional controls. To test whether the CE increase is merely due to more iterations, we report meanK, hiK, and a no-voting control at fixed $K=9$. The fixed-$K=9$ control removes the stopping-path change and therefore separates part of the effect of voting feedback; we do not further decompose the effect into routing, attention, and stopping-head contributions.
 
 \subsection{Statistical Scope}
 
-$K$ distributions, meanK, KStd, and \code{hiK>=10} come from the final dynamic report. The actual-$K$/teacher-entropy correlation is recomputed from the chosen $K$ reconstructed from the complete 12-step stopping distribution and uses a sequence-cluster bootstrap. Intervals describe sequence-sampling uncertainty conditional on a fixed checkpoint; they do not include training-seed uncertainty. These intervals are exploratory, without multiple-comparison correction, and we do not use them to claim a cross-seed benefit. Teacher entropy is only a proxy for difficulty; teacher-CE and student-CE buckets remain for future work.
+Per-domain $K$ distributions and WikiText meanK, KStd, and \code{hiK>=10} come from the final dynamic report. The actual-$K$/teacher-entropy correlation is recomputed from the chosen $K$ reconstructed from the complete 12-step stopping distribution and uses a sequence-cluster bootstrap. Table \ref{tab:corr} also reports Spearman's $\rho$ (point estimates only). Correlations use Pearson $r$; paired CE intervals use 1,000 sequence-cluster bootstrap resamples, and correlation intervals use 300. Intervals describe sequence-sampling uncertainty conditional on a fixed checkpoint; they do not include training-seed uncertainty. These intervals are exploratory, without multiple-comparison correction, and we do not use them to claim a cross-seed benefit. Each domain's validation set contains 64 sequences and 32,768 target tokens; this limits tail-branch sample sizes and is a statistical limitation of this paper. Teacher entropy is only a difficulty proxy; teacher-CE and student-CE bucket results appear in the supplementary analysis.
 
 \subsection{Experiments Not Performed}
 
-We do not perform budget-constrained training, $K$ sampling, or depth-dropout training, nor full fine-tuning. We therefore make no claim to solve $K<8$ or to show that dynamic depth is controlled by a budget, and we do not compare with E1/E2 or v4.3. Cost results are reported only as an audit of the current implementation, not as an architectural speed comparison.
+We do not perform budget-constrained training, $K$ sampling, or depth-dropout training, nor full fine-tuning. We therefore make no claim to solve $K<8$ or to show that dynamic depth is controlled by a budget, and we do not compare external architectures or later versions. Cost results are reported only as an audit of the current implementation, not as an architectural speed comparison.
 
 \subsection{Reproducibility and Implementation Details}
 
@@ -142,35 +155,35 @@ We do not perform budget-constrained training, $K$ sampling, or depth-dropout tr
 \end{itemize}
 The SHA256 of the first local training shard matches the corresponding Hugging Face LFS hash; derived-array SHA256 values are recorded in \code{dataset_manifest.json}.
 
-\textbf{Code and configuration.} Code, results, and the paper source are publicly available at \url{https://github.com/Goulixiaoji/VoteLoop} (tag \code{v4.2-mechanism}). The main training command uses \code{--seed 42|43|44} and \code{--logit_only}.
-\begin{itemize}
-  \item \textbf{Training/evaluation} (\code{code/training/}):\\ \code{train_logitonly_v4_2.py}, \code{model_v4_2_dualpool.py},\\ \code{prepare_data_v3.py}, \code{prepare_data_v4_2.py},\\ \code{surgery_dualpool_v4_2.py}.
-  \item \textbf{Analysis} (\code{code/analysis/}):\\ \code{analyze_v42_mechanism.py}, \code{paired_dynamic_fixed.py},\\ \code{no_vote_fixed_control.py}, \code{make_mechanism_figures.py}.
-\end{itemize}
+{\small\raggedright
+\textbf{Code and configuration.} Training and evaluation scripts are in \code{code/training/} and \code{code/analysis/}: \code{code/training/train_logitonly_v4_2.py} (training),\newline \code{code/analysis/analyze_v42_mechanism.py} (stopping probabilities),\newline \code{code/analysis/paired_dynamic_fixed.py} and \code{code/analysis/no_vote_fixed_control.py} (fixed-$K$/voting controls);\newline data and model scripts are \code{code/training/prepare_data_v4_2.py}, \code{code/training/model_v4_2_dualpool.py}, and \code{code/training/surgery_dualpool_v4_2.py}.\newline Main training uses \texttt{-{}-seed 42|43|44} and \texttt{-{}-logit\_only}. Code, results, and paper sources are publicly available at \url{https://github.com/Goulixiaoji/VoteLoop} (tag \code{v4.2-mechanism}); the hyperparameters above come from the corresponding scripts' defaults. \code{dataset_manifest.json} records data revisions, derived-array SHA256 values, and code-release information.
+\par}
 
-\textbf{Stopping-probability implementation.} \code{analyze_v42_mechanism.py} runs a complete 12-step forward pass with \code{return_all_steps=True}, reads the per-step \code{p_stop}, builds $q_t$ as in Section 3.2, and reconstructs the chosen $K$. The dynamic evaluation itself uses the 0.5 threshold on cumulative $q$. The main table and $K$ distribution come from the dynamic report; the correlation analysis uses the chosen $K$ reconstructed from the complete stopping distribution, whose meanK differs by less than 0.01.
+\textbf{Stopping-probability implementation.} \code{analyze_v42_mechanism.py} runs a complete 12-step forward pass with \code{return_all_steps=True}, reads each step's \code{p_stop}, builds $q_t$ as in Section 3.2, and reconstructs the chosen $K$. Dynamic evaluation itself uses the 0.5 threshold on cumulative $q$. The main table and $K$ distribution come from the report's dynamic evaluation; the correlation analysis uses the chosen $K$ reconstructed from the complete stopping distribution, whose meanK differs by less than 0.01. $K$ distributions, stopping probabilities, and correlations use the same validation windows.
 
 \section{Results}
 \label{sec:results}
 
 \subsection{Three-Seed Main Results}
 
-Table \ref{tab:main} reports PPL and depth metrics for the three seeds. WikiText PPL is $19.130\pm0.276$, but $\mathrm{hiK}\ge10$ has mean $25.9\%\pm16.4\%$ and ranges from 7.5\% to 38.6\%. The depth distribution of a single seed therefore cannot be treated as a stable property of the architecture, and three seeds do not justify strong cross-seed claims.
+Table \ref{tab:main} reports PPL and depth metrics for the three seeds. WikiText PPL is $19.130\pm0.276$, but $\mathrm{hiK}\ge10$ has mean $26.0\%\pm16.4\%$ and ranges from 7.5\% to 38.6\%. The depth distribution of a single seed therefore cannot be treated as a stable property of the architecture, and three seeds do not justify strong cross-seed claims.
+
+On the same validation sets, the uncompressed teacher Granite-3.1-1B-A400M (1.334B parameters) has PPL 4.626/5.432/8.111 (Cosmo/FineMath/WikiText), and mean teacher entropies 1.48/1.69/2.01; v4.2 (709.4M parameters) has WikiText PPL 19.13. There is a clear teacher--student PPL gap, so we cannot rule out an effect of capacity compression or undertraining on deep stopping behavior. This paper is a diagnostic; it does not attribute the concentration of $K$ to the stopper design itself. Notably, teacher PPL on FineMath (5.432) is higher than on Cosmo (4.626), whereas student PPL on FineMath (10.257) is lower than on Cosmo (11.801); this is consistent with the training mixture containing about 50\% FineMath-4plus and suggests that student representations and the stopper may be shaped by the training-domain composition.
 
 \begin{table}[htbp]
 \centering\small
 \setlength{\tabcolsep}{4.5pt}
-\caption{v4.2 logit-only three-seed main results. meanK, KStd, and hiK come from the final dynamic evaluation.}
+\caption{v4.2 logit-only three-seed main results. meanK, KStd, and hiK are from the final WikiText dynamic evaluation; PPL is reported for each domain.}
 \label{tab:main}
 \begin{tabular}{lrrrrrr}
 \toprule
-seed & Cosmo PPL & Math PPL & WikiText PPL & meanK & KStd & hiK$\ge$10 \\
+seed & Cosmo PPL & FineMath PPL & WikiText PPL & meanK (WT) & KStd (WT) & hiK$\ge$10 (WT) \\
 \midrule
 42 & 11.994 & 10.304 & 19.260 & 9.448 & 0.630 & 38.6\% \\
 43 & 11.568 & 10.144 & 18.813 & 9.349 & 0.560 & 31.8\% \\
 44 & 11.842 & 10.324 & 19.316 & 9.068 & 0.340 & 7.5\% \\
 \midrule
-mean$\pm$std & 11.801$\pm$0.216 & 10.257$\pm$0.099 & 19.130$\pm$0.276 & 9.287$\pm$0.197 & 0.510$\pm$0.151 & 25.9\%$\pm$16.4\% \\
+mean$\pm$std & 11.801$\pm$0.216 & 10.257$\pm$0.099 & 19.130$\pm$0.276 & 9.288$\pm$0.197 & 0.510$\pm$0.151 & 26.0\%$\pm$16.4\% \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -207,7 +220,11 @@ seed & domain & $K=8$ & $K=9$ & $K=10$ & $K=11$ & $K=12$ \\
 \end{tabular}
 \end{table}
 
-Table \ref{tab:stopprob} reports WikiText conditional stopping probabilities; Figure \ref{fig:stopprob} shows the full curves for all domains. The $K=8$ probability is only 0.003--0.025, jumping to 0.595--0.894 at $K=9$ and 0.912--0.973 at $K=10$. The learned \code{step_stop_bias} is about $-1.0$ in the first seven steps, about $-0.6,-0.3,-0.2$ at $K=8$--10, and returns to about $-0.6$ at $K=12$. This agrees with the concentration of actual $K$ at 9--10.
+Table \ref{tab:stopprob} reports WikiText conditional stopping probabilities; Figure \ref{fig:stopprob} shows the full curves for all domains. The $K=8$ probability is only 0.003--0.025, jumping to 0.595--0.894 at $K=9$ and 0.912--0.973 at $K=10$. The learned \code{step_stop_bias} is about $-1.0$ in the first seven steps, about $-0.6,-0.3,-0.2$ at $K=8$--10, about $-0.23$ at $K=11$, and returns to about $-0.6$ at $K=12$; the complete 12-step values are in Table \ref{tab:stepbias}. For all three seeds, the $K=12$ bias is exactly the initial value $-0.600$: the implementation assigns the remaining survival mass to the last step, so the $K=12$ \code{step_stop_bias} does not receive a useful discriminative gradient. This does not affect $K\le11$ conclusions, but it means that the $K=12$ bias cannot be read as a learned parameter.
+
+The mean alone does not characterize the full $p_t$ distribution. At WikiText $K=9$, the 10\%/50\%/90\% quantiles for the three seeds are 0.003/0.793/0.993, 0.002/0.909/0.995, and 0.653/0.984/0.998 (Table \ref{tab:pquant}); the mean therefore hides a wide token-level distribution. More importantly, $K=8\to9$ is not merely one more step: $K=1$--8 traverse eight distinct attention stations, whereas $K=9$--12 start repeating L20/Pool B, so $K=8\to9$ is both a depth and a structural boundary. Hidden-state norms increase from about 23.3 to 25.5 at $K=8\to9$, with adjacent cosine 0.986--0.991 (Table \ref{tab:hidden}). As a reference, over nine seed$\times$domain combinations, the average cosines for $K=6\to7$, $7\to8$, $8\to9$, and $9\to10$ are 0.927, 0.951, 0.988, and 0.996 (Table \ref{tab:transitions}). Thus $8\to9$ does not exhibit a more abrupt norm break or cosine collapse than other adjacent steps; however, in terms of angular step size $1-\cos$, the values are about 0.073, 0.049, 0.012, and 0.004, respectively. Entering L20 therefore sharply reduces angular step size and places the hidden state in a near-fixed-point fine-tuning regime. This is a possible mechanism clue for deep stopping, but it still does not identify the training cause. The stopping head's done score may still change at this point; we have not separated this structural boundary from the training objective.
+
+Furthermore, $\beta_t$ alone cannot explain the deep transition: $K=8$ and $K=12$ have biases around $-0.6$, but their $p_t$ values are about 0.003 and 0.970; zeroing or flattening the bias changes meanK only slightly (Table \ref{tab:threshold}). A threshold scan $\tau\in[0.1,0.9]$ changes meanK by only about 0.2--0.5 and PPL by no more than about 0.1 (Table \ref{tab:threshold-ppl}). In addition, converting back to the pre-bias stop score $s_t=\operatorname{logit}(p_t)-\beta_t$ gives mean $s_8$ between $-12.5$ and $-8.7$ and mean $s_9$ between $-0.4$ and $+4.0$; the $K=8\to9$ transition occurs mainly in the stop score, not in the bias term. Zeroing the bias changes $p_8$ and $p_9$ only slightly (Table \ref{tab:biasp}). The current evidence therefore points to token state/current-pool done scores and the deep structure acting together, rather than a single threshold or bias artifact; this remains an observational diagnosis.
 
 \begin{figure}[htbp]
 \centering
@@ -218,7 +235,7 @@ Table \ref{tab:stopprob} reports WikiText conditional stopping probabilities; Fi
 
 \begin{table}[htbp]
 \centering\small
-\caption{Mean of conditional stopping probability $p_t$ on WikiText (complete 12-step forward pass; neither cumulative stopping probability nor a single-step thresholded stop rate).}
+\caption{Mean conditional stopping probability $p_t$ on WikiText (complete 12-step forward pass; neither cumulative stopping probability nor a single-step thresholded stop rate).}
 \label{tab:stopprob}
 \begin{tabular}{lrrrr}
 \toprule
@@ -235,12 +252,12 @@ seed & $K=8$ & $K=9$ & $K=10$ & $K=11$ \\
 
 \subsection{Inference-Time No-Voting}
 
-Table \ref{tab:novote} compares dynamic and no-voting at the same checkpoint. Without voting, meanK rises from 9.448/9.349/9.068 to 9.667/9.562/9.246, and $\mathrm{hiK}\ge10$ visibly increases; WikiText CE rises by about 0.041--0.045. To test whether this increase is only due to more iterations, Table \ref{tab:novote-k9} repeats no-voting at fixed $K=9$: CE still rises by about 0.034--0.042. Thus, at least at this checkpoint, the effect of the voting signal cannot be fully attributed to a stopping-path change. This is an \emph{inference-time} ablation, not a causal proof about the training-time role of voting; we also cannot decompose the CE increase into routing, stopping-head, and attention contributions.
+Table \ref{tab:novote} compares dynamic and no-voting at the same checkpoint. By the definition in Section 4.2, the ablation disables recurrent vote-to-router feedback and the self-loop penalty; the stopping head's done score and authority still participate. Disabling the feedback raises WikiText meanK from 9.448/9.349/9.068 to 9.667/9.562/9.246 and visibly increases $\mathrm{hiK}\ge10$; WikiText CE rises by about 0.041--0.045. To test whether this increase is only due to more iterations, Table \ref{tab:novote-k9} repeats no-voting at fixed $K=9$: CE still rises by about 0.034--0.042. Thus, at least at this checkpoint, the effect of recurrent voting feedback cannot be fully attributed to a stopping-path change. The supplementary Table \ref{tab:novote-all} extends dynamic no-voting to all three domains; PPL rises in all three domains and all three seeds, and the fixed-$K=9$ no-voting control also rises on Cosmo/FineMath. This is an \emph{inference-time} path ablation, not a causal proof about the training-time role of voting; we also cannot decompose the CE increase into routing, attention, and stopping-head contributions. To avoid comparing absolute PPL across runs, we compare the respective $\Delta$CE: in Table \ref{tab:novote-all}, the dynamic no-voting degradation is larger than the fixed-$K=9$ no-voting degradation in 8/9 pairs (the only exception is seed 42 Cosmo: 0.0506 vs 0.0526). This suggests that extra deep loops after removing feedback may amplify the shift, but the two sets of numbers come from different runs, so this is not a causal conclusion.
 
 \begin{table}[htbp]
 \centering\footnotesize
 \setlength{\tabcolsep}{4pt}
-\caption{Inference-time no-voting. meanK and hiK come from the final dynamic evaluation; WikiText PPL is from the same evaluation for dynamic and no-voting.}
+\caption{Inference-time no-voting. meanK and hiK are from the final WikiText dynamic evaluation; WikiText PPL is from the same evaluation for dynamic and no-voting.}
 \label{tab:novote}
 \begin{tabular}{lrrrrrr}
 \toprule
@@ -270,7 +287,9 @@ seed & vote $K=9$ PPL & no-vote $K=9$ PPL & no-vote $-$ vote CE \\
 
 \subsection{Dynamic K versus Fixed K}
 
-Table \ref{tab:k8} gives per-seed, per-domain dynamic versus fixed $K=8$ comparisons (PPL). The paired CE difference over the same run is between $-0.015$ and $-0.052$. However, dynamic meanK is 9.07--9.54, above $K=8$; this is not a compute-matched comparison. Fixed-$K=9$ PPL uses the same paired run as Table \ref{tab:novote-k9}, making the two tables comparable.
+Table \ref{tab:k8} gives per-seed, per-domain dynamic versus fixed $K=8$ comparisons (PPL). The paired CE difference over the same run is between $-0.015$ and $-0.052$. However, dynamic meanK across the three domains is 9.06--9.54 (9.07--9.45 on WikiText), above $K=8$; this is not a compute-matched comparison. Fixed-$K=9$ PPL uses the same paired run as Table \ref{tab:novote-k9}, making the two tables comparable.
+
+The complete fixed-$K$ sweep in Table \ref{tab:ksweep} has a clear U shape rather than a plateau after $K=10$. The PPL values for $K=4$ and $K=6$ are far above those for deeper settings. In 9 seed$\times$domain combinations, $K=9$ is the unique or tied optimum in 8; the only exception is seed 42 FineMath, where $K=10$ is about 0.03 PPL lower than $K=9$. PPL worsens starting at $K=10$, with $K=11/12$ worse still; on WikiText, $K=12$ is about 0.86--1.16 PPL above $K=9$. Dynamic WikiText PPL is about 0.14--0.22 lower than fixed $K=10$ but close to $K=9$, because 61\%--91\% of dynamic tokens remain at $K=9$. Adding a same-marginal random-exit baseline (Table \ref{tab:random}) gives PPL 0.02--0.11 higher than the dynamic policy in all nine groups, supporting the value of token-conditional assignment over same-marginal random assignment; however, the seed-44 Cosmo/FineMath differences and seed-42 FineMath (0.033) are close to the 0.03 self-check noise bound, and this still does not establish a quality--compute benefit relative to fixed $K=9$. The U shape is consistent with an interpretation in which the KL+CE objective penalizes both $K=8$ early exit and $K\ge11$ over-looping, making $K=9$ the current student's quality-optimal depth; this is a clue, not a proof of the training cause. FineMath is the only domain where $K=10$ is not clearly worse, consistent with FineMath having the highest hiK across all three seeds.
 
 \begin{table}[htbp]
 \centering\footnotesize
@@ -279,7 +298,7 @@ Table \ref{tab:k8} gives per-seed, per-domain dynamic versus fixed $K=8$ compari
 \label{tab:k8}
 \begin{tabular}{lrrrr}
 \toprule
-seed & Cosmo dyn/K8 & Math dyn/K8 & Wiki dyn/K8 & Wiki K9 \\
+seed & Cosmo dyn/K8 & FineMath dyn/K8 & Wiki dyn/K8 & Wiki K9 \\
 \midrule
 42 & 11.955 / 12.588 & 10.324 / 10.691 & 19.245 / 19.860 & 19.282 \\
 43 & 11.565 / 12.175 & 10.137 / 10.472 & 18.859 / 19.302 & 18.882 \\
@@ -288,7 +307,7 @@ seed & Cosmo dyn/K8 & Math dyn/K8 & Wiki dyn/K8 & Wiki K9 \\
 \end{tabular}
 \end{table}
 
-Table \ref{tab:dyn-k9} gives paired CE differences between dynamic $K$ and fixed $K=9$. Negative values favor dynamic; the intervals describe sequence-sampling uncertainty conditional on a fixed checkpoint. Most point estimates are negative; for WikiText, all three intervals include zero, while other domain/seed combinations include and exclude zero. Dynamic meanK is also above 9. We thus say that we observe a small point-estimate difference, not a quality--compute benefit or a stable cross-seed gain.
+Table \ref{tab:dyn-k9} gives paired CE differences between dynamic $K$ and fixed $K=9$. Negative values favor dynamic; the intervals describe sequence-sampling uncertainty conditional on a fixed checkpoint. Most point estimates are negative; on WikiText, all three intervals include zero, while other domain/seed combinations include and exclude zero. Dynamic meanK is also above 9. We thus say that we observe a small point-estimate difference, not a quality--compute benefit or a stable cross-seed gain.
 
 \begin{table}[htbp]
 \centering\small
@@ -311,11 +330,11 @@ seed & domain & $\Delta$CE & 95\% CI \\
 \end{tabular}
 \end{table}
 
-Finally, an independent benchmark run provides a cost audit of the current implementation (Table \ref{tab:cost}). It is not the three-seed main evaluation and not an architectural speed comparison. The custom model has no reusable KV cache, and decoding uses eager full-prefix recomputation. Softmin and fixed $K=8$ have different mean $K$, so the higher softmin time cannot be read directly as an architectural speed disadvantage.
+Finally, an independent benchmark run provides a cost audit of the current implementation (Table \ref{tab:cost}). It is not the three-seed main evaluation and not an architectural speed comparison. The custom model has no reusable KV cache, and decoding uses eager full-prefix recomputation. Softmin and fixed $K=8$ have different mean $K$, so the higher softmin time cannot be read directly as an architectural speed disadvantage. The benchmark's KV hook calls are 32 (fixed $K=8$) and 40 (softmin), a ratio of 1.25; the KV tensor ratio is also 1.25, while the prefill/decode time ratio is about 1.41. If each recurrent station triggers four hook calls, 40 calls correspond to about 10 recurrent steps; the benchmark script did not separately record per-token meanK/maxK, so we report only the hook ratio. With eight fixed anchor layers, the full-model layer-step ratio for $K=8$ vs $K=10$ is $16:18=1.125$; the KV ratio is 1.25 and the time ratio is 1.41. The time increase exceeds both, so it also includes no-cache eager recomputation and stepwise scheduling overhead; we draw no architectural efficiency conclusion from this audit.
 
 \begin{table}[htbp]
 \centering\small
-\caption{Independent cost-audit run for the current implementation (v4.2, bf16, RTX 4090D; not the three-seed main evaluation). KV tensor is the actual K/V tensor size, not a reusable cache.}
+\caption{Independent cost-audit run for the current implementation (v4.2, bf16, RTX 4090D; not the three-seed main evaluation). KV tensor reports the raw K/V tensor footprint, not a reusable cache.}
 \label{tab:cost}
 \begin{tabular}{lrrr}
 \toprule
@@ -329,42 +348,335 @@ v4.2 softmin & 101.3 ms & 100.6 ms & 10.49 / 41.94 MB \\
 
 \subsection{Actual K and Teacher Entropy}
 
-The existing report's \code{corr_k_ent} uses the expected $K$; we recompute the correlation with the actual chosen $K$ reconstructed from the complete stopping distribution and use a sequence-cluster bootstrap. Table \ref{tab:corr} gives signs and point estimates. Two seeds are mostly negative, while seed 44's WikiText correlation is weakly positive; we therefore cannot describe a stable negative correlation, let alone claim ``harder tokens run longer.'' The intervals describe sequence sampling only and do not include training-seed uncertainty. Teacher entropy is only a difficulty proxy; teacher CE and per-sequence buckets remain to be added.
+The existing report's \code{corr_k_ent} uses the expected $K$; we recompute the correlation with the actual chosen $K$ reconstructed from the complete stopping distribution. Table \ref{tab:corr} gives the per-seed, per-domain Pearson correlation, 95\% sequence-cluster bootstrap interval, and Spearman $\rho$. Two seeds are mostly negative, while seed 44's WikiText correlation is weakly positive; we therefore cannot describe a stable negative correlation, let alone claim ``harder tokens run longer.'' The intervals describe sequence sampling only and do not include training-seed uncertainty; teacher entropy is only a difficulty proxy. Teacher-CE and student-CE bucket results appear in Table \ref{tab:difficulty}.
 
 \begin{table}[htbp]
 \centering\small
-\caption{Correlation between actual chosen $K$ and teacher entropy (one value per seed/domain). 95\% sequence-cluster CIs are in the accompanying JSON; only point estimates are shown.}
+\caption{Pearson correlation between actual chosen $K$ and teacher entropy, 95\% sequence-cluster bootstrap interval (300 resamples), and Spearman $\rho$.}
 \label{tab:corr}
-\begin{tabular}{lrrr}
+\begin{tabular}{llrrr}
 \toprule
-seed & Cosmo & FineMath & WikiText \\
+seed & domain & $r$ & 95\% CI & Spearman $\rho$ \\
 \midrule
-42 & $-0.121$ & $-0.016$ & $-0.114$ \\
-43 & $-0.109$ & $-0.096$ & $-0.080$ \\
-44 & $-0.007$ & $+0.002$ & $+0.040$ \\
+42 & Cosmo & $-0.121$ & [$-$0.137, $-$0.104] & $-0.168$ \\
+42 & FineMath & $-0.016$ & [$-$0.050, $+$0.022] & $-0.004$ \\
+42 & WikiText & $-0.114$ & [$-$0.134, $-$0.094] & $-0.142$ \\
+43 & Cosmo & $-0.109$ & [$-$0.123, $-$0.093] & $-0.117$ \\
+43 & FineMath & $-0.096$ & [$-$0.121, $-$0.068] & $-0.119$ \\
+43 & WikiText & $-0.080$ & [$-$0.095, $-$0.065] & $-0.095$ \\
+44 & Cosmo & $-0.007$ & [$-$0.019, $+$0.008] & $-0.064$ \\
+44 & FineMath & $+$0.002 & [$-$0.013, $+$0.022] & $-0.025$ \\
+44 & WikiText & $+$0.040 & [$+$0.029, $+$0.053] & $+$0.010 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
+Seed 44's WikiText has 91.0\% of tokens at $K=9$ (KStd 0.340). Range restriction pushes correlations toward zero, which can explain coefficients near zero, but it cannot turn a significant negative correlation into a significant positive one. Seed 44 WikiText has Pearson $r=+0.040$ (95\% CI $[+0.029,+0.053]$), a small effect, and Spearman $\rho=+0.010$; for highly discrete $K$ with 91\% mass at one value, Pearson correlation is not ideal. We therefore do not interpret this small positive value as a qualitative change in the difficulty mechanism.
+
+\subsection{Training Dynamics and Seed Divergence}
+
+Figure \ref{fig:training} shows WikiText validation dynamics recorded every 150 steps in Phase 2 (the horizontal axis starts after the 5M-token Phase 1; the first recorded point is about 7.46M). All three PPL curves decrease, but meanK and $\mathrm{hiK}\ge10$ diverge: at 45M, meanK is 9.448/9.349/9.068 and hiK is 38.6\%/31.8\%/7.5\%. Seed 44 maintains a much lower hiK from early in training, indicating that the divergence in stopping behavior forms during training rather than only at final evaluation. Training logs do not record per-step \code{step_stop_bias}, so we report only the final checkpoint bias and cannot show its training curve.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{fig_training_dynamics.pdf}
+\caption{Phase-2 training dynamics: WikiText validation PPL, meanK, and $\mathrm{hiK}\ge10$ versus training tokens (recorded every 150 steps; seed 44 has a thicker line). The last point is Phase-2 step 2441, at 44.990M cumulative tokens. Training-log validation uses 24 windows of 513 tokens, while the final Table \ref{tab:main} uses 64, so the last hiK point (about 37.0\%) differs slightly from Table \ref{tab:main} (38.6\%).}
+\label{fig:training}
+\end{figure}
+
+\subsection{Teacher-CE and Student-CE Buckets and Position Effects}
+
+Table \ref{tab:difficulty} buckets each seed/domain by teacher-CE (T) or student-CE (S) terciles. There is no consistent increase in chosen $K$ with difficulty: on Cosmo, the teacher-CE bucket means even decrease slightly (9.31$\to$9.24$\to$9.21), and FineMath is essentially flat. Student-CE buckets also do not increase consistently; in fact, the S columns decrease strictly in 5/9 groups (T columns in 4/9). For example, seed 42 WikiText's S sequence is 9.522$\to$9.427$\to$9.392, consistent with the negative correlation in Table \ref{tab:corr}: in seed 42 WikiText (and on average for Cosmo/WikiText), easy tokens run roughly 0.05--0.13 steps longer, while seed 44 WikiText goes the other way. Teacher-entropy terciles and token-position quartiles appear in Table \ref{tab:entropy-position}; the single-seed maximum difference is about 0.14, the largest three-seed mean difference across position quartiles is about 0.09, and the teacher-entropy tercile mean difference reaches about 0.14 on Cosmo. The claim that the model allocates depth by difficulty is therefore not supported; more precisely, the current stopper has no consistent difficulty ordering across teacher/student CE, entropy, and position, while the domain order in hiK (FineMath $>$ WikiText $>$ Cosmo) is consistent across seeds (Table \ref{tab:kdist}).
+
 \section{Discussion}
 
-\paragraph{RQ1: Does the stopper distinguish exit times?} Under the given stopping rule, v4.2's stopping probabilities and chosen $K$ vary across tokens, but actual stopping depth concentrates at $K=9$--10. Stopping probability in the first eight steps is close to zero, and the learned \code{step_stop_bias} shifts markedly at $K=9$--10. The current checkpoint's exit timing is therefore mainly the stopping head opening at a deep layer, not a simple realization of ``short for easy, long for hard.''
+\paragraph{RQ1: Does the stopper distinguish exit times?} Under the given stopping rule, v4.2's stopping probabilities and chosen $K$ vary across tokens, but actual stopping depth concentrates at $K=9$--10. The first eight steps have near-zero stopping probability, and the learned \code{step_stop_bias} moves markedly at $K=9$--10. However, $K=8$ and $K=12$ have similar biases while their $p_t$ values differ greatly, and zeroing/flattening the bias changes meanK only slightly; we therefore cannot attribute the deep transition to bias alone. More carefully, the current checkpoint's stop score opens broadly only at deep steps; it does not simply implement ``short for easy, long for hard.''
 
-\paragraph{RQ2: Effect of voting.} Inference-time no-voting raises WikiText CE by about 0.04 and increases meanK and hiK. The fixed-$K=9$ control shows that disabling voting still causes about 0.034--0.042 CE loss, so the effect is not only a stopping-path change. The conclusion should be limited to ``the current checkpoint is sensitive to the voting signal at inference''; we cannot explain how voting shapes routing during training, nor decompose the CE increase into routing, attention, and stopping-head contributions.
+\paragraph{RQ2: Effect of voting feedback.} Disabling recurrent vote-to-router feedback at inference raises WikiText CE by about 0.04 and increases meanK and hiK. The fixed-$K=9$ control shows that disabling this feedback still causes about 0.034--0.042 CE loss, so the effect is not only a stopping-path change. The conclusion should be limited to ``the current checkpoint is sensitive to disabling recurrent voting feedback at inference''; we cannot explain how voting shapes routing during training, nor decompose the CE increase into routing, attention, and stopping-head contributions.
 
-\paragraph{RQ3: Gain from dynamic K.} Dynamic $K$ is clearly better than fixed $K=8$, but its meanK is above 8; relative to fixed $K=9$, the point-estimate difference is small and all WikiText intervals include zero. The current results do not support a significant quality--compute benefit from dynamic depth. Establishing a genuine Pareto claim would require FLOPs/latency-matched comparisons and cross-seed uncertainty.
+\paragraph{RQ3: Gain from dynamic $K$.} The fixed-$K$ sweep has a U shape, with $K=9$ the unique or tied optimum in 8/9 groups and worsening after $K=10$. Dynamic $K$ is clearly better than fixed $K=8$, but its meanK is above 8; relative to fixed $K=9$, the point-estimate difference is small and all WikiText intervals include zero. The lower dynamic WikiText PPL relative to fixed $K=10$ is mainly because most tokens still use $K=9$. A same-marginal random-exit baseline (Table \ref{tab:random}) gives 0.02--0.11 PPL worse results than dynamic (with the seed-44 Cosmo/FineMath differences and seed-42 FineMath near the 0.03 self-check noise bound), but it still does not support a significant quality--compute benefit relative to fixed $K=9$. Establishing a genuine Pareto claim would require FLOPs/latency-matched comparisons and cross-seed uncertainty.
 
-\paragraph{RQ4: Patterns in stopping probability and bias.} The direct observation is that the complete stopping distribution almost never stops in the first eight steps, that the probability rises sharply at $K=9$--10, and that the stopping bias matches this pattern. The current training has no budget loss, which may be an explanation; however, we have no budget-loss control, no training-process intervention, and no independent depth supervision, so we cannot present ``the absence of an explicit early-stop incentive'' as an established cause. More precisely: the observed probability curves are consistent with that explanation, but the training cause remains unidentified.
+\paragraph{RQ4: Patterns in stopping probability and bias.} The direct observation is that the complete stopping distribution almost never stops in the first eight steps, that probability rises sharply at $K=9$--10, and that the stopping bias matches this pattern. The current training has no budget loss, which may be an explanation; however, we have no budget-loss control, no training-process intervention, and no independent depth supervision, so we cannot present ``the absence of an explicit early-stop incentive'' as an established cause. More precisely, the observed probability curves are consistent with that explanation, but the training cause remains unidentified.
 
 \paragraph{Seed variation.} $\mathrm{hiK}\ge10$ is 38.6\%, 31.8\%, and 7.5\% across the three seeds, showing that stopping behavior is sensitive to training randomness. Reporting only one seed's $K$ distribution or meanK would hide this. We therefore list raw values, distributions, and means for all three seeds, although three seeds still do not support strong cross-seed conclusions.
 
 \section{Limitations}
 
-First, only three training seeds are available; variance estimates are limited. Second, we study only the v4.2 logit-only setup. We do not run budget-constrained training, $K$ sampling, or depth dropout, so we cannot determine whether $K<8$ is learnable or whether dynamic depth can be controlled by a budget. Third, because the setup has no budget loss, the training cause of the concentration at $K=9$--10 remains unidentified. Fourth, teacher entropy is only a difficulty proxy; teacher-CE and student-CE per-sequence buckets are incomplete, so ``whether depth is allocated by difficulty'' remains an open question. Fifth, we do not measure FLOPs, and the cost audit covers only the current implementation; it cannot support an architectural speed claim. Sixth, we do not compare with E1/E2 or v4.3, so we cannot claim that VoteLoop is better than other architectures. Seventh, intervals reflect sequence sampling conditional on a fixed checkpoint and do not include training-seed uncertainty. Eighth, the code and results are public at \url{https://github.com/Goulixiaoji/VoteLoop} (tag \code{v4.2-mechanism}); the final commit is recorded in the repository. Dataset revisions are recorded in the main text and the manifest.
+First, only three training seeds are available; variance estimates have high uncertainty. Second, we study only the v4.2 logit-only setup. We do not run budget-constrained training, $K$ sampling, or depth dropout, so we cannot determine whether $K<8$ is learnable or whether dynamic depth can be controlled by a budget. Third, because the setup has no budget loss, the training cause of the concentration at $K=9$--10 remains unidentified. Fourth, teacher entropy is only a difficulty proxy; teacher-CE and student-CE tercile buckets do not show a monotone K--difficulty relation, so ``whether depth is allocated by difficulty'' remains unsupported. Fifth, we do not measure FLOPs, and the cost audit covers only the current implementation; it cannot support an architectural speed claim. Sixth, we do not compare with external architectures or later versions, so we cannot claim that VoteLoop is better than other architectures. Seventh, intervals reflect sequence sampling conditional on a fixed checkpoint and do not include training-seed uncertainty. Eighth, the same-marginal random-exit baseline shows that conditional assignment is generally better than random assignment, but seed-44 Cosmo/FineMath and seed-42 FineMath (0.033) differences are close to self-check noise, and there is still no training-level budget or $K$-sampling intervention to identify the training cause. Ninth, we do not repeat the paired run to quantify run-to-run CE stability; validation uses only 64 sequences and 32,768 tokens per domain, leaving even fewer samples in the tail $K$ branches. Tenth, no-voting disables only recurrent vote-to-router feedback and the self-loop penalty; we do not separately disable router voting and stopping-head voting, so we cannot rule out off-manifold shifts or decompose the effect. Eleventh, teacher PPL is 4.63--8.11, well below the student's 19.13; capacity compression or undertraining may affect deep stopping behavior. Twelfth, Figure \ref{fig:training} shows PPL still decreasing at 45M tokens, so training may not be fully converged; longer training could change the $K$ distribution.
 
 \section{Conclusion}
 
-This paper gives a bounded mechanism diagnosis of VoteLoop-MoE v4.2. Three seeds show that the model mainly stops at $K=9$--10; in the complete stopping distribution, the first eight steps have near-zero stopping probability and the probability rises sharply at $K=9$--10. The stopping bias is consistent with this pattern, but its training cause remains unidentified. Inference-time no-voting raises CE by about 0.04, and the fixed-$K=9$ control indicates that this is not only a stopping-path change. Relative to fixed $K=9$, dynamic $K$ shows only a small and uncertain difference; there is currently no evidence that dynamic depth saves computation. The relation between actual $K$ and teacher entropy is inconsistent across seeds. The paper therefore supports a diagnostic narrative about how the v4.2 stopper produces concentrated deep $K$ distributions, the inference-time effect of voting, and the difference between dynamic and fixed-$K$ policies. It does not support claims of external architectural superiority or efficiency gains.
+This paper gives a bounded mechanism diagnosis of VoteLoop-MoE v4.2. Three seeds show that the model mainly stops at $K=9$--10; in the complete stopping distribution, the first eight steps have near-zero stopping probability and probability rises sharply at $K=9$--10. The stopping bias is consistent with this pattern, but bias alone is insufficient and its training cause remains unidentified. Inference-time no-voting raises CE by about 0.04, and the fixed-$K=9$ control indicates that this is not only a stopping-path change. The fixed-$K$ sweep identifies $K=9$ as the unique or tied optimum in 8/9 groups, with worsening after $K=10$; dynamic $K$ differs only slightly and uncertainly from fixed $K=9$, and there is currently no evidence that dynamic depth saves computation. The same-marginal random-exit baseline is 0.02--0.11 PPL above dynamic $K$, but this does not change the conclusion of no quality--compute benefit relative to fixed $K=9$. The relation between actual $K$ and teacher entropy is inconsistent across seeds. The paper therefore supports a diagnostic narrative about how the v4.2 stopper produces concentrated deep $K$ distributions, the inference-time effect of voting, and the difference between dynamic and fixed-$K$ policies. It does not support claims of external architectural superiority or efficiency gains.
+
+\appendix
+
+\section{Complete K-Sweep}
+
+Table \ref{tab:ksweep} gives fixed $K=4,6,8,9,10,11,12$ PPL for three seeds and three domains. The result has a U shape: $K=9$ is the unique or tied optimum in 8/9 groups, performance worsens after $K=10$, and $K=12$ is especially poor; FineMath is the only domain where $K=10$ is slightly better or close to $K=9$. Dynamic WikiText PPL is below fixed $K=10$ but close to $K=9$, and most dynamic tokens still use $K=9$; same-marginal random exit is 0.02--0.11 above dynamic (Table \ref{tab:random}), but this does not change the assessment that there is no quality--compute advantage relative to fixed $K=9$.
+
+\begin{table}[htbp]
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{Complete fixed-$K$ sweep (PPL).}
+\label{tab:ksweep}
+\begin{tabular}{llrrrrrrr}
+\toprule
+seed & domain & $K=4$ & $K=6$ & $K=8$ & $K=9$ & $K=10$ & $K=11$ & $K=12$ \\
+\midrule
+42 & cosmo & 156.76 & 31.48 & 12.56 & 11.98 & 12.03 & 12.18 & 12.45 \\
+42 & finemath & 77.37 & 19.99 & 10.68 & 10.36 & 10.33 & 10.41 & 10.48 \\
+42 & wikitext & 181.49 & 38.64 & 19.79 & 19.30 & 19.43 & 19.74 & 20.16 \\
+43 & cosmo & 172.84 & 32.13 & 12.16 & 11.61 & 11.62 & 11.75 & 11.98 \\
+43 & finemath & 79.59 & 19.95 & 10.48 & 10.16 & 10.16 & 10.27 & 10.37 \\
+43 & wikitext & 178.67 & 39.06 & 19.32 & 18.83 & 19.00 & 19.32 & 19.74 \\
+44 & cosmo & 146.68 & 28.77 & 12.11 & 11.82 & 11.97 & 12.21 & 12.62 \\
+44 & finemath & 73.54 & 18.67 & 10.48 & 10.32 & 10.37 & 10.46 & 10.65 \\
+44 & wikitext & 164.28 & 36.84 & 19.58 & 19.34 & 19.52 & 19.93 & 20.50 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\FloatBarrier
+\section{No-Voting Results in Three Domains}
+
+Table \ref{tab:novote-all} reports dynamic no-voting in three domains; the fixed-$K=9$ no-voting CE difference comes from the paired run in Section 5.3. Dynamic no-voting and baseline come from the same supplementary run; two different runs cannot be mixed by absolute PPL.
+
+\begin{table}[htbp]
+\centering\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\caption{Dynamic no-voting and fixed-$K=9$ no-voting CE degradation in three domains.}
+\label{tab:novote-all}
+\begin{tabular}{llrrrrrr}
+\toprule
+seed & domain & dyn PPL & no-vote PPL & $\Delta$CE & dyn meanK & no-vote meanK & fixed-$K=9$ $\Delta$CE \\
+\midrule
+42 & cosmo & 11.962 & 12.583 & 0.0506 & 9.367 & 9.621 & 0.0526 \\
+42 & finemath & 10.319 & 10.650 & 0.0315 & 9.538 & 9.657 & 0.0308 \\
+42 & wikitext & 19.234 & 20.046 & 0.0414 & 9.447 & 9.667 & 0.0394 \\
+43 & cosmo & 11.565 & 12.127 & 0.0475 & 9.335 & 9.677 & 0.0459 \\
+43 & finemath & 10.141 & 10.401 & 0.0253 & 9.383 & 9.630 & 0.0225 \\
+43 & wikitext & 18.859 & 19.620 & 0.0395 & 9.350 & 9.562 & 0.0345 \\
+44 & cosmo & 11.827 & 12.478 & 0.0536 & 9.064 & 9.467 & 0.0453 \\
+44 & finemath & 10.301 & 10.603 & 0.0288 & 9.100 & 9.248 & 0.0274 \\
+44 & wikitext & 19.306 & 20.216 & 0.0460 & 9.067 & 9.247 & 0.0417 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\FloatBarrier
+\section{Teacher-CE and Student-CE Buckets}
+
+Table \ref{tab:difficulty} buckets each seed/domain by teacher-CE or student-CE terciles; no consistent increase in chosen $K$ with difficulty is observed. Table \ref{tab:entropy-position} gives the teacher-entropy tercile and token-position quartile means; position effects are small.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Mean chosen $K$ by teacher-CE (T) or student-CE (S) tercile; one row per seed/domain and three final domain-average rows.}
+\label{tab:difficulty}
+\begin{tabular}{llrrrrrr}
+\toprule
+seed & domain & T-low & T-mid & T-high & S-low & S-mid & S-high \\
+\midrule
+42 & cosmo & 9.487 & 9.318 & 9.290 & 9.482 & 9.318 & 9.295 \\
+42 & finemath & 9.511 & 9.577 & 9.529 & 9.508 & 9.581 & 9.527 \\
+42 & wikitext & 9.534 & 9.401 & 9.407 & 9.522 & 9.427 & 9.392 \\
+43 & cosmo & 9.375 & 9.359 & 9.272 & 9.398 & 9.345 & 9.263 \\
+43 & finemath & 9.439 & 9.385 & 9.324 & 9.437 & 9.375 & 9.337 \\
+43 & wikitext & 9.374 & 9.357 & 9.320 & 9.390 & 9.360 & 9.300 \\
+44 & cosmo & 9.079 & 9.052 & 9.060 & 9.078 & 9.049 & 9.064 \\
+44 & finemath & 9.096 & 9.114 & 9.091 & 9.097 & 9.104 & 9.101 \\
+44 & wikitext & 9.059 & 9.062 & 9.083 & 9.057 & 9.069 & 9.077 \\
+\midrule
+avg & Cosmo & 9.314 & 9.243 & 9.207 & 9.319 & 9.237 & 9.207 \\
+avg & FineMath & 9.349 & 9.359 & 9.315 & 9.347 & 9.353 & 9.322 \\
+avg & WikiText & 9.322 & 9.273 & 9.270 & 9.323 & 9.285 & 9.256 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Mean chosen $K$ by teacher-entropy tercile and token-position quartile (average over three seeds).}
+\label{tab:entropy-position}
+\begin{tabular}{lrrrrrrr}
+\toprule
+domain & ent low & ent mid & ent high & q1 & q2 & q3 & q4 \\
+\midrule
+Cosmo & 9.32 & 9.27 & 9.18 & 9.26 & 9.25 & 9.25 & 9.25 \\
+FineMath & 9.35 & 9.38 & 9.30 & 9.39 & 9.34 & 9.33 & 9.30 \\
+WikiText & 9.34 & 9.30 & 9.23 & 9.32 & 9.28 & 9.29 & 9.27 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\FloatBarrier
+\section{Thresholds, Bias, and the K=8 to 9 Structural Boundary}
+
+Table \ref{tab:threshold} reports meanK under exit thresholds and bias intervention; Table \ref{tab:hidden} reports hidden-state norms, adjacent cosine, and stopping probabilities at $K=8\to9$. Table \ref{tab:pquant} reports $p_t$ quantiles; the mean hides seed 42's wide distribution at $K=9$.
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{MeanK under exit-threshold and step-stop-bias interventions (one row per seed/domain; thresholds 0.1/0.9 and baseline 0.5; flat means all biases set to the original mean).}
+\label{tab:threshold}
+\begin{tabular}{llrrrrr}
+\toprule
+seed & domain & base & $\tau=0.1$ & $\tau=0.9$ & bias=0 & bias flat \\
+\midrule
+42 & cosmo & 9.37 & 9.21 & 9.63 & 9.34 & 9.41 \\
+42 & finemath & 9.54 & 9.35 & 9.77 & 9.51 & 9.58 \\
+42 & wikitext & 9.45 & 9.27 & 9.73 & 9.41 & 9.50 \\
+43 & cosmo & 9.33 & 9.23 & 9.52 & 9.32 & 9.37 \\
+43 & finemath & 9.38 & 9.24 & 9.58 & 9.36 & 9.42 \\
+43 & wikitext & 9.35 & 9.21 & 9.58 & 9.33 & 9.39 \\
+44 & cosmo & 9.06 & 9.00 & 9.19 & 9.05 & 9.08 \\
+44 & finemath & 9.10 & 9.03 & 9.23 & 9.09 & 9.12 \\
+44 & wikitext & 9.07 & 8.98 & 9.23 & 9.05 & 9.09 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering\scriptsize
+\caption{PPL corresponding to Table \ref{tab:threshold} (one row per seed/domain; thresholds 0.1/0.9 and baseline 0.5; bias=0 and flat are interventions).}
+\label{tab:threshold-ppl}
+\begin{tabular}{llrrrrr}
+\toprule
+seed & domain & base & $\tau=0.1$ & $\tau=0.9$ & bias=0 & bias flat \\
+\midrule
+42 & cosmo & 11.962 & 11.962 & 11.974 & 11.946 & 11.952 \\
+42 & finemath & 10.319 & 10.318 & 10.328 & 10.322 & 10.316 \\
+42 & wikitext & 19.234 & 19.234 & 19.275 & 19.231 & 19.242 \\
+43 & cosmo & 11.565 & 11.568 & 11.570 & 11.556 & 11.569 \\
+43 & finemath & 10.141 & 10.142 & 10.150 & 10.145 & 10.135 \\
+43 & wikitext & 18.859 & 18.859 & 18.916 & 18.873 & 18.886 \\
+44 & cosmo & 11.827 & 11.824 & 11.855 & 11.828 & 11.849 \\
+44 & finemath & 10.301 & 10.298 & 10.299 & 10.302 & 10.295 \\
+44 & wikitext & 19.306 & 19.302 & 19.340 & 19.283 & 19.314 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{Hidden-state norm, adjacent cosine, and conditional stopping probability $p_t$ at $K=8\to9$.}
+\label{tab:hidden}
+\begin{tabular}{llrrrrr}
+\toprule
+seed & domain & norm $K=8$ & norm $K=9$ & cos(8,9) & $p_8$ & $p_9$ \\
+\midrule
+42 & cosmo & 23.40 & 25.40 & 0.987 & 0.002 & 0.651 \\
+42 & finemath & 22.86 & 24.95 & 0.987 & 0.004 & 0.497 \\
+42 & wikitext & 23.27 & 25.53 & 0.986 & 0.003 & 0.595 \\
+43 & cosmo & 23.42 & 25.46 & 0.987 & 0.005 & 0.669 \\
+43 & finemath & 22.86 & 25.08 & 0.986 & 0.006 & 0.630 \\
+43 & wikitext & 23.24 & 25.45 & 0.988 & 0.009 & 0.658 \\
+44 & cosmo & 23.95 & 25.59 & 0.991 & 0.018 & 0.910 \\
+44 & finemath & 23.38 & 25.18 & 0.991 & 0.014 & 0.876 \\
+44 & wikitext & 23.55 & 25.66 & 0.991 & 0.025 & 0.894 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Adjacent-step hidden-state norms and cosine (average over nine seed$\times$domain combinations), providing a reference for $K=8\to9$.}
+\label{tab:transitions}
+\begin{tabular}{lrrr}
+\toprule
+transition & norm start & norm end & mean cosine \\
+\midrule
+$K=6\to7$ & 14.44 & 19.47 & 0.927 \\
+$K=7\to8$ & 19.47 & 23.33 & 0.951 \\
+$K=8\to9$ & 23.33 & 25.37 & 0.988 \\
+$K=9\to10$ & 25.37 & 26.68 & 0.996 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{WikiText $p_t$ quantiles at $K=9$ and $K=10$.}
+\label{tab:pquant}
+\begin{tabular}{lrrrrrr}
+\toprule
+seed & K9 p10 & K9 p50 & K9 p90 & K10 p10 & K10 p50 & K10 p90 \\
+\midrule
+42 & 0.003 & 0.793 & 0.993 & 0.775 & 0.986 & 0.999 \\
+43 & 0.002 & 0.909 & 0.995 & 0.860 & 0.989 & 0.998 \\
+44 & 0.653 & 0.984 & 0.998 & 0.954 & 0.994 & 0.999 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Complete 12-step \code{step_stop_bias} for the three seeds.}
+\label{tab:stepbias}
+\begin{tabular}{crrr}
+\toprule
+K & seed 42 & seed 43 & seed 44 \\
+\midrule
+1 & $-1.026$ & $-1.020$ & $-1.017$ \\
+2 & $-1.011$ & $-1.018$ & $-1.028$ \\
+3 & $-1.048$ & $-1.043$ & $-1.047$ \\
+4 & $-1.027$ & $-1.041$ & $-1.040$ \\
+5 & $-1.043$ & $-1.004$ & $-1.042$ \\
+6 & $-1.041$ & $-1.051$ & $-1.043$ \\
+7 & $-1.071$ & $-1.065$ & $-1.057$ \\
+8 & $-0.660$ & $-0.692$ & $-0.594$ \\
+9 & $-0.335$ & $-0.304$ & $-0.188$ \\
+10 & $-0.185$ & $-0.183$ & $-0.180$ \\
+11 & $-0.241$ & $-0.226$ & $-0.221$ \\
+12 & $-0.600$ & $-0.600$ & $-0.600$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{Mean stop score $s_t$ and $p_t$ at $K=8$ and $K=9$, and $p_t$ after zeroing \code{step_stop_bias}; the superscript $(0)$ denotes values after zeroing.}
+\label{tab:biasp}
+\begin{tabular}{llrrrrrr}
+\toprule
+seed & domain & $s_8$ & $s_9$ & $p_8$ & $p_9$ & $p_8^{(0)}$ & $p_9^{(0)}$ \\
+\midrule
+42 & cosmo & $-12.46$ & $1.14$ & 0.002 & 0.651 & 0.003 & 0.675 \\
+42 & finemath & $-11.61$ & $-0.40$ & 0.004 & 0.498 & 0.005 & 0.522 \\
+42 & wikitext & $-11.87$ & $0.64$ & 0.003 & 0.596 & 0.004 & 0.620 \\
+43 & cosmo & $-11.31$ & $0.74$ & 0.005 & 0.669 & 0.007 & 0.685 \\
+43 & finemath & $-11.66$ & $0.89$ & 0.006 & 0.629 & 0.008 & 0.648 \\
+43 & wikitext & $-10.08$ & $1.05$ & 0.009 & 0.658 & 0.013 & 0.676 \\
+44 & cosmo & $-10.23$ & $4.02$ & 0.018 & 0.909 & 0.025 & 0.916 \\
+44 & finemath & $-11.32$ & $3.82$ & 0.014 & 0.876 & 0.019 & 0.883 \\
+44 & wikitext & $-8.71$ & $3.81$ & 0.025 & 0.894 & 0.033 & 0.901 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\FloatBarrier
+\section{Same-Marginal Random-Exit Baseline}
+
+To test whether the dynamic policy merely happens to produce a favorable marginal $K$ distribution, we sample $K$ independently per token from that seed/domain's dynamic-$K$ histogram (same marginal, per-token independent) and let the model compute logits at the sampled $K$. Table \ref{tab:random} reports the mean and standard deviation over three draws (RNG seeds $\mathrm{seed}\times1000+\{17, 18, 19\}$); dynamic PPL and meanK in the table come from the same run. As an index self-check, replacing random $K$ with dynamic chosen $K$ yields PPL within 0.00--0.03 of dynamic (e.g., seed 42 WikiText: 19.235 vs 19.229). The seed-44 Cosmo/FineMath differences (0.021/0.024) and seed-42 FineMath (0.033) are at this self-check noise level and should be treated as near noise; WikiText and seed-42 differences are more apparent. Random-exit PPL is higher than dynamic PPL in all nine groups by 0.02--0.11, supporting the value of token-conditional $K$ assignment over same-marginal random assignment. It still does not establish a quality--compute benefit relative to fixed $K=9$: dynamic meanK is above 9, and its paired difference from fixed $K=9$ is small.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Same-marginal random-exit baseline (each token samples $K$ independently from the seed/domain dynamic-$K$ histogram; mean and standard deviation over three draws; $\Delta$ is computed from unrounded PPL, so it can differ by 0.001 from the rounded table entries; random std is only the Monte Carlo variation of three draws and excludes sequence-sampling uncertainty).}
+\label{tab:random}
+\begin{tabular}{llrrrrr}
+\toprule
+seed & domain & dyn PPL & random PPL & random std & $\Delta$ & meanK \\
+\midrule
+42 & cosmo & 11.952 & 12.011 & 0.007 & 0.059 & 9.368 \\
+42 & finemath & 10.317 & 10.350 & 0.001 & 0.033 & 9.536 \\
+42 & wikitext & 19.229 & 19.343 & 0.007 & 0.114 & 9.448 \\
+43 & cosmo & 11.580 & 11.625 & 0.007 & 0.044 & 9.334 \\
+43 & finemath & 10.140 & 10.181 & 0.003 & 0.040 & 9.384 \\
+43 & wikitext & 18.850 & 18.934 & 0.016 & 0.084 & 9.349 \\
+44 & cosmo & 11.827 & 11.849 & 0.003 & 0.021 & 9.062 \\
+44 & finemath & 10.302 & 10.327 & 0.004 & 0.024 & 9.100 \\
+44 & wikitext & 19.298 & 19.366 & 0.008 & 0.068 & 9.068 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \begin{thebibliography}{99}
 \bibitem{shazeer2017} Noam Shazeer, Azalia Mirhoseini, Krzysztof Maziarz, Andy Davis, Quoc Le, Geoffrey Hinton, and Jeff Dean. Outrageously Large Neural Networks: The Sparsely-Gated Mixture-of-Experts Layer. In \emph{ICLR}, 2017.
@@ -375,6 +687,10 @@ This paper gives a bounded mechanism diagnosis of VoteLoop-MoE v4.2. Three seeds
 \bibitem{dehghani2019} Mostafa Dehghani, Stephan Gouws, Oriol Vinyals, Jakob Uszkoreit, and \L{}ukasz Kaiser. Universal Transformers. In \emph{ICLR}, 2019. arXiv:1807.03819.
 \bibitem{elbayad2020} Mohamed Elbayad, Jiatao Gu, Edouard Grave, and Michael Auli. Depth-Adaptive Transformer. In \emph{ICLR}, 2020. arXiv:1910.10073.
 \bibitem{raposo2024} David Raposo, Sam Ritter, Blake Richards, Timothy Lillicrap, Peter Conway Humphreys, and Adam Santoro. Mixture-of-Depths: Dynamically Allocating Compute in Transformer-Based Language Models. arXiv:2404.02258, 2024.
+\bibitem{graves2016} Alex Graves. Adaptive Computation Time for Recurrent Neural Networks. arXiv:1603.08983, 2016.
+\bibitem{banino2021} Andrea Banino, Jan Balaguer, and Charles Blundell. PonderNet: Learning to Ponder. arXiv:2107.05407, 2021.
+\bibitem{schuster2022} Tal Schuster, Adam Fisch, Jai Gupta, Mostafa Dehghani, Dara Bahri, Vinh Tran, Yi Tay, and Donald Metzler. Confident Adaptive Language Modeling. In \emph{NeurIPS}, 2022. arXiv:2207.07061.
+\bibitem{elhoushi2024} Mostafa Elhoushi, Akshat Shrivastava, Diana Liskovich, Basil Hosmer, Bram Wasti, Liangzhen Lai, Anas Mahmoud, Bilge Acun, Saurabh Agarwal, Ahmed Roman, Ahmed A. Aly, Beidi Chen, and Carole-Jean Wu. LayerSkip: Enabling Early Exit Inference and Self-Speculative Decoding. In \emph{ACL}, 2024. arXiv:2404.16710.
 \bibitem{li2023} Pingzhi Li, Zhenyu Zhang, Prateek Yadav, Yi-Lin Sung, Yu Cheng, Mohit Bansal, and Tianlong Chen. Merge, Then Compress: Demystify Efficient SMoE with Hints from Its Routing Policy. In \emph{ICLR}, 2024. arXiv:2310.01334.
 \end{thebibliography}
 

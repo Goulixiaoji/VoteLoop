@@ -1,6 +1,6 @@
 # VoteLoop — v4.2 mechanism study
 
-Public repository for the Chinese paper and reproducibility artifacts of the
+Public repository for the Chinese and English manuscripts and reproducibility artifacts of the
 **VoteLoop-MoE v4.2 mechanism study**.
 
 ## Paper
@@ -9,7 +9,7 @@ Public repository for the Chinese paper and reproducibility artifacts of the
 - [English LaTeX source](paper/voteloop_v4_2_mechanism_final_en.tex)
 - [Chinese final manuscript (PDF)](paper/voteloop_v4_2_mechanism_final.pdf)
 - [Chinese LaTeX source](paper/voteloop_v4_2_mechanism_final.tex)
-- Figures: [K distribution](paper/fig_kdist.pdf), [conditional stop probability](paper/fig_stopprob.pdf)
+- Figures: [K distribution](paper/fig_kdist.pdf), [conditional stop probability](paper/fig_stopprob.pdf), [training dynamics](paper/fig_training_dynamics.pdf)
 
 The paper is a **diagnostic study**, not an efficiency claim. Its main scope is:
 
@@ -24,7 +24,7 @@ training, depth dropout, or an external architecture comparison.
 ## Repository layout
 
 ```text
-paper/                      Chinese final PDF/LaTeX, figures, dataset manifest
+paper/                      Chinese and English final PDF/LaTeX, figures, dataset manifest
 code/training/              v4.2 model, surgery, data builders, training script
 code/analysis/              stopping/K analysis, fixed-K/no-vote controls, figures
 results/reports/            final report_v4_2.json for seeds 42/43/44
@@ -80,7 +80,9 @@ The released JSON/CSV files in `results/` are the artifacts from the three-seed 
 ### Figure regeneration
 
 `make_mechanism_figures.py` reads `results/v42_k_distribution.csv` and
-`results/mechanism/*.json`, then writes the two PDF figures into `paper/`.
+`results/mechanism/*.json`, then writes the stopping/K PDF figures into `paper/`.
+The training-dynamics figure is generated separately from the Phase-2 validation
+logs.
 
 ## Environment
 
